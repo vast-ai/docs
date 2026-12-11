@@ -35,6 +35,8 @@ VastAI.create_template(
     ssh_direct: Optional[bool] = None,
     use_jupyter_lab: Optional[bool] = None,
     docker_login_repo: Optional[str] = None,
+    docker_login_user: Optional[str] = None,
+    docker_login_pass: Optional[str] = None,
     extra_filters: Optional[dict] = None,
     readme_visible: Optional[bool] = None,
     private: Optional[bool] = None
@@ -44,7 +46,7 @@ VastAI.create_template(
 ## Parameters
 
 <ParamField path="name" type="Optional[str]">
-  name of the template
+  name of the template (required)
 </ParamField>
 
 <ParamField path="image" type="Optional[str]">
@@ -52,7 +54,7 @@ VastAI.create_template(
 </ParamField>
 
 <ParamField path="image_tag" type="Optional[str]">
-  docker image tag
+  docker image tag (can also be appended to the end of the image name)
 </ParamField>
 
 <ParamField path="href" type="Optional[str]">
@@ -64,7 +66,7 @@ VastAI.create_template(
 </ParamField>
 
 <ParamField path="login" type="Optional[str]">
-  docker login arguments for private repo authentication, surround with ''
+  registry credentials, as '-u USER -p PASSWORD [REGISTRY]'. REGISTRY defaults to docker.io. Write '--password=PASSWORD' instead of '-p PASSWORD' when the password starts with a dash
 </ParamField>
 
 <ParamField path="env" type="Optional[str]">
@@ -84,7 +86,7 @@ VastAI.create_template(
 </ParamField>
 
 <ParamField path="jupyter_dir" type="Optional[str]">
-  For runtype 'jupyter', directory in instance to use to launch jupyter
+  For runtype 'jupyter', directory in instance to use to launch jupyter. Defaults to the image's working directory
 </ParamField>
 
 <ParamField path="jupyter_lab" type="bool">
@@ -124,39 +126,47 @@ VastAI.create_template(
 </ParamField>
 
 <ParamField path="runtype" type="Optional[str]">
-  
+  API field, one of jupyter, ssh or args. Overrides `ssh` and `jupyter`.
 </ParamField>
 
 <ParamField path="use_ssh" type="Optional[bool]">
-  
+  API field, whether the instance gets SSH.
 </ParamField>
 
 <ParamField path="jup_direct" type="Optional[bool]">
-  
+  API field, whether Jupyter uses a direct connection.
 </ParamField>
 
 <ParamField path="ssh_direct" type="Optional[bool]">
-  
+  API field, whether SSH uses a direct connection.
 </ParamField>
 
 <ParamField path="use_jupyter_lab" type="Optional[bool]">
-  
+  API field, launch JupyterLab rather than Jupyter Notebook.
 </ParamField>
 
 <ParamField path="docker_login_repo" type="Optional[str]">
-  
+  API field, the registry the credential belongs to.
+</ParamField>
+
+<ParamField path="docker_login_user" type="Optional[str]">
+  API field, the registry username. Set it together with docker_login_pass, or pass `login` instead of all three.
+</ParamField>
+
+<ParamField path="docker_login_pass" type="Optional[str]">
+  API field, the registry password or token.
 </ParamField>
 
 <ParamField path="extra_filters" type="Optional[dict]">
-  
+  API field, offer filters as a dict. Overrides `search_params`.
 </ParamField>
 
 <ParamField path="readme_visible" type="Optional[bool]">
-  
+  API field, whether the readme is shown. Inverse of `hide_readme`.
 </ParamField>
 
 <ParamField path="private" type="Optional[bool]">
-  
+  API field, whether the template is private. Inverse of `public`.
 </ParamField>
 
 ## Returns
@@ -169,6 +179,13 @@ VastAI.create_template(
 from vastai import VastAI
 
 client = VastAI(api_key="YOUR_API_KEY")
-result = client.create_template()
+result = client.create_template(
+    name="pytorch-ssh",
+    image="pytorch/pytorch",
+    image_tag="2.1.0-cuda12.1-cudnn8-runtime",
+    disk_space=32.0,
+    ssh=True,
+    direct=True,
+)
 print(result)
 ```
