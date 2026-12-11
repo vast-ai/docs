@@ -6,7 +6,7 @@ createdAt: "Fri Dec 11 2026 00:00:00 GMT+0000 (Coordinated Universal Time)"
 updatedAt: "Fri Dec 11 2026 00:00:00 GMT+0000 (Coordinated Universal Time)"
 ---
 
-GitHub's standard hosted runners have no GPU. With the `vast-gpu-runner` action, each workflow run rents one Vast.ai GPU, runs your GPU job on it as a self-hosted runner, and destroys it when the job ends. You pay only while the instance exists.
+GitHub's standard hosted runners have no GPU. With the [`vast-gpu-runner`](https://github.com/Teraflop-Inc/vast-gpu-runner) action, each workflow run rents one Vast.ai GPU, runs your GPU job on it as a self-hosted runner, and destroys it when the job ends. You pay only while the instance exists.
 
 In seven test runs on December 8 and 9, 2026, each on one RTX 3090 offered at $0.17 to $0.18 per hour, the runner was usually online about 1.5 to 2.5 minutes (86 to 156 seconds) after the start job began searching. It takes longer when the host must first download the image: one run took 449 seconds (about 7.5 minutes). The running instance's hourly rate can be higher than the offer's: one offer listed at $0.170 per hour showed $0.208 per hour on the instance.
 
@@ -50,7 +50,7 @@ In your repository, open **Settings → Secrets and variables → Actions** and 
 
 ## Step 2: add the workflow
 
-Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests.
+Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests. Pull requests from forks fail `start-runner` on purpose, so no GPU is rented for code you have not reviewed (see Security).
 
 ```yaml
 name: GPU tests
@@ -121,14 +121,17 @@ Keep `if: ${{ always() }}` on `stop-runner`. It is what destroys the instance wh
 | `min-reliability` | `0.98` | Host reliability score |
 | `verified` | `true` | Only verified hosts |
 | `image` | `vastai/pytorch:@vastai-automatic-tag` | Any Docker image. The default has PyTorch in `/venv/main` and is cached on many hosts, so it starts fast. |
+| `exclude-countries` | `CN` | Country codes to skip. GitHub is often slow or unreachable from mainland China. |
 
-To see what matches before you run, use the CLI:
+Every input is listed in [`action.yml`](https://github.com/Teraflop-Inc/vast-gpu-runner/blob/v1/action.yml).
+
+To see roughly what the action will find, use the CLI:
 
 ```bash
-vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=24 reliability>0.98 verified=true rentable=true' -o dph_total
+vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=24 num_gpus=1 reliability>=0.98 inet_down>=500 disk_space>=40 verified=true rentable=true geolocation notin [CN]' -o dph_total
 ```
 
-If an instance does not bring the runner online in time (default 10 minutes), the action destroys it and tries the next offer, up to 3 times.
+If an instance does not bring the runner online in time (default 10 minutes), the action destroys it and tries the next offer, up to 3 offers in all (`attempts`).
 
 ## Cleaning up leaked instances
 
@@ -153,11 +156,11 @@ jobs:
 
 ## Security
 
-- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and turn on **Require approval for all external contributors** under **Settings → Actions → General**.
+- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and run the GPU job behind an environment with required reviewers. Turning on **Require approval for all external contributors** under **Settings → Actions → General** covers `pull_request` runs only, not the other events above.
 - **Your Vast API key and the admin GitHub token never reach the instance.** They stay on GitHub's hosted runner. The instance gets a single-use runner config, then the GPU job itself.
 - **The GPU job can read the runner config.** It runs as root, and the runner writes its config to files under `/opt/actions-runner`. That lets the job act as its own runner, which is registered for that one job only.
 - **The host can see everything on its machine.** That includes the runner config before the runner uses it, so a dishonest host could take the job, with the job's `GITHUB_TOKEN` and any secret you give it. Give the GPU job no secrets, keep `permissions` read-only, and check out with `persist-credentials: false`.
-- **The runner has only its own unique label.** No other job can ask for it by name. Do not use `runs-on: self-hosted` alone in the same repository.
+- **The runner gets only its own unique label,** so no other job can ask for it by name. GitHub may also add its default `self-hosted` label, so do not use `runs-on: self-hosted` alone in the same repository.
 
 ## Troubleshooting
 
