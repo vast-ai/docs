@@ -1,0 +1,721 @@
+---
+title: "Upgrade the Ubuntu Release"
+sidebarTitle: "Upgrade Ubuntu"
+description: "Move a host machine to the next Ubuntu LTS release in place, from 20.04 to 22.04 and from 22.04 to 24.04, and bring Docker, the NVIDIA driver and the Vast daemon back up on it."
+---
+
+<Danger>
+
+Before you start: [schedule a maintenance window](/host/set-maintenance-window) at least **48 hours** in advance.
+
+You are responsible for the maintenance and any resulting interruption. Work performed outside the scheduled maintenance window may be treated as an **operational failure**.
+
+If you are unsure whether this operation could cause data loss, stop here.
+
+</Danger>
+
+This page moves a host machine to the next Ubuntu LTS release in place, with
+Ubuntu's `do-release-upgrade`. The machine keeps its disks, its Docker data and
+its machine ID on Vast. Vast's
+[verification requirements](/host/verification-stages) set 22.04 as the minimum
+and recommend 24.04. This page takes a machine to 24.04.
+
+| Current release | Upgrade path |
+| --- | --- |
+| 20.04 | 20.04 to 22.04, then 22.04 to 24.04 |
+| 22.04 | 22.04 to 24.04 |
+| 24.04 | None. Stay on 24.04 |
+| Any other release | Not covered by this page |
+
+Ubuntu upgrades one LTS release at a time, so a 20.04 machine cannot go
+straight to 24.04. It runs steps 5 to 7 twice, and both upgrades can happen in
+the same maintenance window.
+
+<Warning>
+A release upgrade cannot be undone. Ubuntu does not support downgrading, so if
+the upgrade fails partway, the way back is reinstalling Ubuntu and the Vast
+software.
+
+Before you start, make sure you can reach the machine without SSH (IPMI, iDRAC,
+iLO, or a monitor and keyboard). Every upgrade ends with a reboot onto a new
+kernel.
+
+**Do not upgrade to 26.04.** Ubuntu offers the 24.04 to 26.04 upgrade, so
+`do-release-upgrade` on a 24.04 machine proposes it. Vast host machines are not
+supported on 26.04.
+</Warning>
+
+In outline:
+
+- **Steps 1 to 4** take the machine out of service and remove what would hold
+  the upgrade back: the daemon's package holds and the NVIDIA driver.
+- **Steps 5 to 7** upgrade Ubuntu by one release, then point Docker's and
+  NVIDIA's repositories at it.
+- **Steps 8 and 9** install the NVIDIA driver on 24.04 and put the machine back
+  in service.
+
+## 1. Check for rentals, unlist and record the GPUs
+
+```bash
+lsb_release -ds
+```
+
+```text nocopy
+Ubuntu 20.04.6 LTS
+```
+
+On 24.04 there is nothing to do here. Stop.
+
+The upgrade stops Docker more than once and removes the NVIDIA driver, so the
+machine must have no instances, running or stopped. List every container:
+
+```bash
+docker ps -a --format '{{.Names}}\t{{.Status}}'
+```
+
+Lines starting with `C.` are client instances. `Exited` still counts: the
+client keeps the disk and can restart it.
+
+Then open the machine's card in the
+[Vast.ai console](https://cloud.vast.ai/host/machines/); **Occ**, **#Running**
+and **#Stored** must all read 0. With no `C.` lines and all three at 0, unlist
+the machine so nobody rents it during the upgrade:
+
+```bash
+vastai unlist machine <machine_id>
+```
+
+See [`vastai unlist machine`](/host/cli/unlist-machine).
+
+<Warning>
+If anything is rented, unlist the machine with the command above and
+[schedule maintenance](/host/cli/schedule-maint) so renters are notified. Do not
+stop or delete client containers. When the window starts, repeat both checks
+and continue only when both are clear.
+</Warning>
+
+Save the GPU model, compute capability and driver version. Step 4 removes the
+driver, and step 8 uses this file to pick the driver to install:
+
+```bash
+nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader | sudo tee /root/gpus-before-release-upgrade.csv
+```
+
+```text nocopy
+NVIDIA GeForce RTX 4090, 8.9, 570.211.01
+NVIDIA GeForce RTX 4090, 8.9, 570.211.01
+```
+
+It must print one line per GPU. If it does not, fix `nvidia-smi` before going
+on: step 8 needs these values once the driver is gone.
+
+## 2. Stop the Vast daemon and its scheduled jobs
+
+The daemon does package work on its own schedule. Every hour, from cron, it
+re-applies its package holds, rewrites its apt pins and updates itself. Every
+minute, also from cron, it restarts its service if it looks stuck. If any of
+these runs in the middle of the upgrade, it can leave the upgrade half done.
+Stop and mask both the daemon and cron. Masking keeps them down through every
+reboot until step 9. Masking cron pauses every cron job on the machine, not only
+Vast's.
+
+The daemon's unit is a real file, so it has to be backed up and removed before
+`mask` will work:
+
+```bash
+sudo systemctl stop vastai
+```
+
+```bash
+sudo cp /etc/systemd/system/vastai.service /root/vastai.service.bak
+```
+
+```bash
+sudo rm /etc/systemd/system/vastai.service
+```
+
+```bash
+sudo systemctl daemon-reload
+```
+
+```bash
+sudo systemctl mask vastai
+```
+
+Then cron:
+
+```bash
+sudo systemctl stop cron
+```
+
+```bash
+sudo systemctl mask cron
+```
+
+Confirm both are down:
+
+```bash
+systemctl is-active vastai cron; systemctl is-enabled vastai cron
+```
+
+```text nocopy
+inactive
+inactive
+masked
+masked
+```
+
+The machine shows Offline in the console until step 9. It is unlisted, so that
+is fine.
+
+## 3. Remove the package holds
+
+`do-release-upgrade` does not upgrade a held package, and it does not warn you
+either: the package stays at the old release's build. A held `xfsprogs`, for
+example, comes out of a 20.04 to 22.04 upgrade still at its 20.04 version. A
+held package with an update pending also stops `do-release-upgrade` from
+starting.
+
+Save the list of holds, then remove all of them:
+
+```bash
+apt-mark showhold | sudo tee /root/holds-before-release-upgrade.txt
+```
+
+```bash
+sudo apt-mark unhold $(apt-mark showhold)
+```
+
+```text nocopy
+Canceled hold on cloud-utils.
+Canceled hold on containerd.io.
+Canceled hold on docker-ce.
+...
+```
+
+If it prints `E: No packages found`, nothing was held. `apt-mark showhold` must
+now print nothing. The daemon puts most of its holds back in step 9, which uses
+the saved list to restore the rest.
+
+## 4. Remove the NVIDIA driver
+
+Step 8 installs the driver fresh on 24.04, from NVIDIA's repository for that
+release. NVIDIA publishes a separate repository for each Ubuntu
+release, and the 20.04 repositories stop below the
+[minimum driver versions](/host/upgrade-nvidia-driver). A driver carried
+through the upgrade would also have to rebuild for the new release's kernel
+halfway through it.
+
+Follow step 3 of Upgrade the NVIDIA Driver,
+[Remove the current driver](/host/upgrade-nvidia-driver#3-remove-the-current-driver),
+including its check of the `REMOVED` list before you answer. The GPUs are
+unusable from here until step 8.
+
+Then remove NVIDIA's repository for the current release. If `cuda-keyring` is
+installed, this purges it:
+
+```bash
+dpkg -s cuda-keyring >/dev/null 2>&1 && sudo apt-get purge cuda-keyring
+```
+
+Confirm no other entry for it is left:
+
+```bash
+grep -rlE '^[^#]*developer\.download\.nvidia\.com/compute/cuda' /etc/apt/sources.list /etc/apt/sources.list.d/ --include=sources.list --include='*.list' --include='*.sources'
+```
+
+This must print nothing. A file it lists was added by hand: move it out of
+`/etc/apt/sources.list.d/`, or comment the line out if the file is
+`/etc/apt/sources.list`.
+
+## 5. Bring the current release up to date
+
+`do-release-upgrade` refuses to start while updates for the current release are
+pending. Install them
+([Ubuntu: upgrade your release](https://ubuntu.com/server/docs/how-to/software/upgrade-your-release/)):
+
+```bash
+sudo apt update
+```
+
+```bash
+sudo UCF_FORCE_CONFFOLD=1 apt dist-upgrade -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::=--force-confold
+```
+
+Answer `y`. `--force-confold` and `UCF_FORCE_CONFFOLD=1` keep your
+configuration files whenever a package ships a new version of one. That
+includes `/etc/containerd/config.toml`, where the Vast installer puts
+containerd's data on the Docker partition. On 22.04 a menu may ask which
+services to restart; press Enter, since nothing is rented.
+
+Check whether the updates need a reboot:
+
+```bash
+cat /run/reboot-required 2>/dev/null || echo "No reboot needed"
+```
+
+If it prints `*** System restart required ***`, reboot and log back in. The
+daemon and cron stay down.
+
+```bash
+sudo reboot
+```
+
+## 6. Upgrade to the next release
+
+The upgrader only offers LTS releases when its prompt setting is `lts`:
+
+```bash
+grep '^Prompt' /etc/update-manager/release-upgrades
+```
+
+```text nocopy
+Prompt=lts
+```
+
+If it says `never` or `normal`, set it:
+
+```bash
+sudo sed -i 's/^Prompt=.*/Prompt=lts/' /etc/update-manager/release-upgrades
+```
+
+Check which release it will offer:
+
+```bash
+do-release-upgrade -c
+```
+
+```text nocopy
+Checking for a new Ubuntu release
+New release '22.04.5 LTS' available.
+Run 'do-release-upgrade' to upgrade to it.
+```
+
+From 20.04 it offers 22.04, and from 22.04 it offers 24.04. If it offers 26.04,
+stop: the machine is already on 24.04. If the command is not found, install
+it with `sudo apt install ubuntu-release-upgrader-core`.
+
+Start the upgrade:
+
+```bash
+sudo do-release-upgrade
+```
+
+The upgrader runs inside GNU screen. If your SSH connection drops, log back in
+and reattach to it:
+
+```bash
+sudo screen -d -r ubuntu-release-upgrade-screen-window
+```
+
+It stops several times to ask questions:
+
+| Question | Answer |
+| --- | --- |
+| **Continue running under SSH?** | `y`, then Enter. It starts a spare SSH server on port 1022 for use if the main one fails. Your firewall has to allow the port. |
+| **Third party sources disabled** | Enter. This covers Docker's, NVIDIA's and any repository you added. |
+| **Do you want to start the upgrade?** | Read the summary, then `y`. |
+| A changed configuration file has a new version | Keep the installed version: `N` at a `dpkg` prompt, or **keep the local version currently installed** in a menu. |
+| **Remove obsolete packages?** | `y`. Packages from Docker's and NVIDIA's repositories are never on this list. |
+| **Restart required** | `y`. |
+
+On a Vast machine the configuration files can include `/etc/libvirt/qemu.conf`
+where VMs are enabled, and `/etc/default/grub` where kernel parameters were
+added. Keep both.
+
+The machine reboots into the new release.
+
+## 7. Point Docker and NVIDIA at the new release
+
+Log back in and check the release and kernel:
+
+```bash
+lsb_release -ds; uname -r; ls -1 /boot/vmlinuz-* | sed 's|.*/vmlinuz-||' | sort -V | tail -1
+```
+
+```text nocopy
+Ubuntu 22.04.5 LTS
+5.15.0-204-generic
+5.15.0-204-generic
+```
+
+The release must be the one step 6 offered, and the two kernel lines must
+match: the machine booted the newest kernel installed. Then confirm every
+package finished installing:
+
+```bash
+dpkg --audit
+```
+
+This must print nothing. If the release has not changed, or `dpkg --audit`
+lists packages, see [Recovery](#if-the-upgrade-stops-partway).
+
+### Docker's repository
+
+The upgrade either disables Docker's repository entry or leaves it pointing at
+the old release. Docker itself is still installed and runs. Replace the entry with
+Docker's own setup for the new release
+([Docker: install on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)):
+
+```bash
+sudo install -m 0755 -d /etc/apt/keyrings
+```
+
+```bash
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+```
+
+```bash
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+```
+
+```bash
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+```
+
+The `Suites:` line it prints must name the new release: `jammy` for 22.04,
+`noble` for 24.04.
+
+### NVIDIA container toolkit repository
+
+The upgrade can disable or remove this repository too. The toolkit stays
+installed. Set the repository up again with these two commands from
+[NVIDIA's install guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+Run only these: the guide's later `nvidia-ctk runtime configure` step breaks a
+Vast machine, as step 9 explains.
+
+```bash
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+```
+
+```bash
+curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+```
+
+### Other repositories
+
+The upgrade also disabled any other repository you added, such as a monitoring
+agent's. Set each one up again with its vendor's instructions for the new
+release.
+
+### Upgrade Docker
+
+```bash
+sudo apt update
+```
+
+This must finish without `E:` lines. Check that Docker's packages now come only
+from the new release:
+
+```bash
+apt-cache policy docker-ce | grep -o 'download.docker.com/linux/ubuntu [a-z]*' | sort -u
+```
+
+```text nocopy
+download.docker.com/linux/ubuntu jammy
+```
+
+You should get one line, naming the new release. A second line with the old
+release means another Docker entry is still active. Find it with
+`grep -rn download.docker.com /etc/apt/sources.list /etc/apt/sources.list.d/`,
+remove the entry that names the old release, and run `sudo apt update` again.
+
+Docker is still the build for the old release:
+
+```bash
+apt-cache policy docker-ce containerd.io | grep -E '^[a-z]|Installed|Candidate'
+```
+
+```text nocopy
+docker-ce:
+  Installed: 5:28.1.1-1~ubuntu.20.04~focal
+  Candidate: 5:28.5.2-1~ubuntu.22.04~jammy
+containerd.io:
+  Installed: 1.7.27-1
+  Candidate: 1.7.29-1~ubuntu.22.04~jammy
+```
+
+The daemon pins `docker-ce` to 28.x and `containerd.io` to 1.x, so on Docker 28
+`Candidate` is the newest 28.x build for the new release. A machine already on
+Docker 29 shows the newest 29.x build instead, because apt does not downgrade
+for that pin. Install the candidates, keeping your configuration files, and
+answer `y`:
+
+```bash
+sudo apt install --only-upgrade -o Dpkg::Options::=--force-confold docker-ce docker-ce-cli docker-ce-rootless-extras containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+```text nocopy
+Setting up containerd.io (1.7.29-1~ubuntu.22.04~jammy) ...
+Setting up docker-ce-cli (5:28.5.2-1~ubuntu.22.04~jammy) ...
+Setting up docker-ce-rootless-extras (5:28.5.2-1~ubuntu.22.04~jammy) ...
+Setting up docker-ce (5:28.5.2-1~ubuntu.22.04~jammy) ...
+```
+
+### Docker's cgroup driver
+
+```bash
+sudo docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}'
+```
+
+```text nocopy
+cgroupfs 2
+```
+
+It must print `cgroupfs 2`. Ubuntu 22.04 and later use cgroup v2, and on those
+releases the Vast installer sets Docker's cgroup driver to `cgroupfs`. With
+the `systemd` driver, a `systemctl daemon-reload` can cut running containers
+off from their GPUs. A machine first installed on 20.04 never got the setting,
+so after its first upgrade this prints `systemd 2`. In that case, back up
+`daemon.json` and add the setting:
+
+```bash
+sudo cp /etc/docker/daemon.json /root/daemon.json.before-cgroupfs
+```
+
+```bash
+sudo python3 -c 'import json; path = "/etc/docker/daemon.json"; config = json.load(open(path)); config["exec-opts"] = ["native.cgroupdriver=cgroupfs"]; open(path, "w").write(json.dumps(config, indent=2) + "\n")'
+```
+
+```bash
+sudo systemctl restart docker
+```
+
+Then run the `docker info` check again.
+
+### Repeat for 24.04
+
+On 22.04, go back to [step 5](#5-bring-the-current-release-up-to-date) for the
+upgrade to 24.04. On 24.04, continue to step 8.
+
+## 8. Install the NVIDIA driver
+
+Follow [Upgrade the NVIDIA Driver](/host/upgrade-nvidia-driver) from step 1.
+`nvidia-smi` does not work until the driver is installed, so take the compute
+capability and current driver for that page's table from the file you saved in
+step 1:
+
+```bash
+sudo cat /root/gpus-before-release-upgrade.csv
+```
+
+That page's check in step 1 then prints `continue to step 2`. Its step 3 finds
+nothing left to remove. Its steps 4 to 6 install the driver from NVIDIA's
+repository for this release, hold it, and reboot.
+
+Continue here once that page's final check shows every GPU on the minimum
+driver version.
+
+## 9. Start the Vast daemon and relist
+
+### Docker
+
+```bash
+sudo systemctl is-active containerd docker
+```
+
+```text nocopy
+active
+active
+```
+
+Check Docker's configuration:
+
+```bash
+cat /etc/docker/daemon.json
+```
+
+`runtimes.nvidia.path` must still point at
+`/var/lib/vastai_kaalia/latest/kaalia_docker_shim`. Apart from any `exec-opts`
+line step 7 added, the file must be as it was before the upgrade. Do not run
+`nvidia-ctk runtime configure` on a Vast machine: it replaces that path with
+NVIDIA's default runtime and client instances stop working. If the path is
+wrong, restore the file to the content shown in
+[Docker configuration](/host/upgrade-docker-and-packages#docker-configuration),
+keeping the `exec-opts` line, then `sudo systemctl restart docker`.
+
+Confirm the images from before the upgrade are still there:
+
+```bash
+docker images --format '{{.Repository}}:{{.Tag}}'
+```
+
+### Start cron and the daemon
+
+```bash
+sudo systemctl unmask cron
+```
+
+```bash
+sudo systemctl start cron
+```
+
+Unmask the daemon, restore the unit file you backed up in step 2, and reload:
+
+```bash
+sudo systemctl unmask vastai
+```
+
+```bash
+sudo cp /root/vastai.service.bak /etc/systemd/system/vastai.service
+```
+
+```bash
+sudo systemctl daemon-reload
+```
+
+Then enable and start it:
+
+```bash
+sudo systemctl enable vastai
+```
+
+```bash
+sudo systemctl start vastai
+```
+
+A daemon stuck in a restart loop also reads `active` most of the time, so check
+how long it has been running:
+
+```bash
+sudo systemctl status vastai --no-pager
+```
+
+```text nocopy
+● vastai.service - Vast.ai Host Daemon
+     Loaded: loaded (/etc/systemd/system/vastai.service; enabled; preset: enabled)
+     Active: active (running) since Mon 2026-11-30 14:08:52 UTC; 2min ago
+   Main PID: 2966 (launch_kaalia.s)
+```
+
+Run it again after a minute. The time after `ago` must have grown and
+`Main PID` must not have changed. If the daemon keeps restarting, or the
+console still shows Offline after a few minutes, follow the
+[Offline Machine](/host/machine-offline) page from its step 2.
+
+### Re-lock
+
+Run the daemon's hourly script now. It puts the daemon's holds back and
+rewrites its apt pins for the new release:
+
+```bash
+sudo python3 /var/lib/vastai_kaalia/send_mach_info.py
+```
+
+```text nocopy
+...
+updated /etc/apt/preferences.d/vast-packages for noble
+...
+containerd.io set on hold.
+docker-ce set on hold.
+...
+Data sent successfully.
+```
+
+Look for the `updated ... for` line naming the new release, the `set on hold`
+lines, and `Data sent successfully.`. The rest is diagnostics.
+
+Compare the holds with the list you saved in step 3:
+
+```bash
+diff <(sudo sort /root/holds-before-release-upgrade.txt) <(apt-mark showhold | sort)
+```
+
+A line starting with `<` is a hold from before the upgrade that is not back.
+The old NVIDIA driver's packages are expected there, because step 4 removed that
+driver. Put back every other one with `sudo apt-mark hold <package>`. That
+includes `nvidia-container-toolkit` and `nvidia-container-toolkit-base`: the
+daemon holds them only when it upgrades the toolkit itself, so it does not put
+them back.
+
+### Relist
+
+The self-test only runs on a listed machine. Relist from the
+[Machines page](https://cloud.vast.ai/host/machines/) or with your usual
+[`vastai list machine`](/host/cli/list-machine) command. Then confirm the
+machine appears in search:
+
+```bash
+vastai search offers 'machine_id=<machine_id> verified=any'
+```
+
+A result row means the machine is listed.
+
+### Self-test
+
+```bash
+vastai self-test machine <machine_id>
+```
+
+```text nocopy
+...
+Test completed successfully.
+```
+
+The last line must be `Test completed successfully.`. On failure the output
+names the failing check; see [How to self-test](/host/how-to-self-test).
+
+<Check>
+The machine is on 24.04 and booted into its newest kernel. Docker is the 24.04
+build and uses the `cgroupfs` driver. Every GPU is on the minimum NVIDIA driver
+version. The daemon is running with its holds and pins set for 24.04. The
+machine is listed and the self-test passed.
+</Check>
+
+---
+
+## Recovery
+
+### If the upgrader will not start
+
+It names the reason. These are the common ones:
+
+- **Please install all available updates for your release before upgrading.**
+  Run step 5 again.
+- **You have not rebooted after updating a package which requires a reboot.**
+  Reboot, then run step 6 again.
+- **The upgrade needs a total of ... free space on disk ...** The message names
+  the disk and the additional space to free. Free it, then run step 6 again. On
+  `/boot`, `sudo apt autoremove` removes old kernels that are no longer needed.
+- **Prompt is set to never so upgrading is not possible.** Set `Prompt=lts` as
+  in step 6.
+- **There is no development version of an LTS available.** The machine could
+  not reach `changelogs.ubuntu.com`, usually through DNS, a proxy or a
+  firewall. An earlier `Failed to connect` line names the address. Do not set
+  `Prompt=normal` as the message suggests.
+
+Until the upgrader starts installing packages, it restores the machine's
+repository configuration when it stops, and the machine stays on its current
+release.
+
+### If the machine does not come back after the reboot
+
+The upgrade keeps the kernel the machine was running before it, so the
+previous release's kernel is still in the boot menu. Boot it from the
+out-of-band console as described in
+[Upgrade the Kernel](/host/upgrade-kernel#if-the-machine-does-not-come-back),
+then read the boot messages to see what failed.
+
+### If the upgrade stops partway
+
+If the connection dropped, log back in and reattach with
+`sudo screen -d -r ubuntu-release-upgrade-screen-window`. If the upgrader
+itself exited with an error, do not reboot. Its logs are in
+`/var/log/dist-upgrade/`: `main.log` for the upgrader and `apt-term.log` for
+the package that failed.
+
+If step 7 found the release unchanged after the reboot, read the end of
+`main.log`. When the upgrader stopped before installing packages, the machine
+is still on its old release: run steps 5 and 6 again.
+
+A machine left between two releases, or with packages listed by
+`dpkg --audit`, cannot be verified. Contact
+[Vast.ai support](/host/machine-offline#4-contact-vast-ai-support) with those
+logs, or reinstall Ubuntu and the Vast software.
