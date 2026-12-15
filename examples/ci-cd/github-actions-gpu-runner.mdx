@@ -30,7 +30,7 @@ Each instance carries the label `gha:<owner>/<repo>:<run_id>:...`, so you can fi
 
 ## Before you start
 
-- A Vast.ai account with credit, and an API key from [Keys](https://cloud.vast.ai/manage-keys/) (see [API keys](/guides/reference/keys)).
+- A Vast.ai account with credit, and an API key from [Keys](https://cloud.vast.ai/manage-keys/) (see [Manage API keys](/guides/reference/api-keys)).
 - A GitHub token that can register runners on your repository. GitHub's built-in `GITHUB_TOKEN` cannot. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the repository with these repository permissions:
   - **Administration: Read and write**, to create, list and delete the runner.
   - **Actions: Read**, so the janitor can check the workflow run of an instance that never started.
@@ -50,7 +50,7 @@ In your repository, open **Settings → Secrets and variables → Actions** and 
 
 ## Step 2: add the workflow
 
-Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests. Pull requests from forks fail `start-runner` on purpose, so no GPU is rented for code you have not reviewed (see Security). `stop-runner` then fails too, because GitHub gives `pull_request` runs from forks no secrets.
+Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests. Pull requests from forks fail `start-runner` on purpose, so no GPU is rented for code you have not reviewed (see Security). `stop-runner` then fails too, because by default GitHub gives `pull_request` runs from forks no secrets.
 
 ```yaml
 name: GPU tests
@@ -156,7 +156,7 @@ jobs:
 
 ## Security
 
-- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and put `start-runner` behind an environment with required reviewers, so no GPU is rented until someone approves (the GPU job waits on it). GitHub gives `pull_request` runs from forks no secrets, so `start-runner` cannot rent for them even then. Fork runs need an event that gets secrets, such as `pull_request_target` or `issue_comment`. Turning on **Require approval for all external contributors** under **Settings → Actions → General** covers `pull_request` runs only, not the other events above.
+- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and put `start-runner` behind an environment with required reviewers, so no GPU is rented until someone approves (the GPU job waits on it). By default GitHub gives `pull_request` runs from forks no secrets, so `start-runner` cannot rent for them even then. Fork runs need an event that gets secrets, such as `pull_request_target` or `issue_comment`. With `pull_request_target`, check out the pull request's head commit in the GPU job only, and keep that job free of secrets. **Require approval for all external contributors** under **Settings → Actions → General** does not cover those events, so use the environment.
 - **Your Vast API key and the admin GitHub token never reach the instance.** They stay on GitHub's hosted runner. The instance gets a single-use runner config, then the GPU job itself.
 - **The GPU job can read the runner config.** It runs as root, and the runner writes its config to files under `/opt/actions-runner`. That lets the job act as its own runner, which is registered for that one job only.
 - **The host can see everything on its machine.** That includes the runner config before the runner uses it, so a dishonest host could take the job, with the job's `GITHUB_TOKEN` and any secret you give it. Give the GPU job no secrets, keep `permissions` read-only, and check out with `persist-credentials: false`.
