@@ -30,7 +30,7 @@ Each instance carries the label `gha:<owner>/<repo>:<run_id>:...`, so you can fi
 
 ## Before you start
 
-- A Vast.ai account with credit, and an API key from [Keys](https://cloud.vast.ai/manage-keys/).
+- A Vast.ai account with credit, and an API key from [Keys](https://cloud.vast.ai/manage-keys/) (see [API keys](/guides/reference/keys)).
 - A GitHub token that can register runners on your repository. GitHub's built-in `GITHUB_TOKEN` cannot. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the repository with these repository permissions:
   - **Administration: Read and write**, to create, list and delete the runner.
   - **Actions: Read**, so the janitor can check the workflow run of an instance that never started.
@@ -50,7 +50,7 @@ In your repository, open **Settings → Secrets and variables → Actions** and 
 
 ## Step 2: add the workflow
 
-Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests. Pull requests from forks fail `start-runner` on purpose, so no GPU is rented for code you have not reviewed (see Security).
+Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests. Pull requests from forks fail `start-runner` on purpose, so no GPU is rented for code you have not reviewed (see Security). `stop-runner` then fails too, because GitHub gives `pull_request` runs from forks no secrets.
 
 ```yaml
 name: GPU tests
@@ -104,7 +104,7 @@ jobs:
           label: ${{ needs.start-runner.outputs.label }}
 ```
 
-Push it. The **start-runner** job prints the GPU, offer price, and location it rented. Usually the instance destroys itself as soon as the GPU job ends, so **stop-runner** finds nothing left and says so; the cost is then in your Vast billing history. When **stop-runner** does destroy the instance, the run summary shows an estimate: the hourly rate times the uptime, without bandwidth.
+Push it. The **start-runner** job prints the GPU, offer price, and location it rented. Usually the instance destroys itself as soon as the GPU job ends, so **stop-runner** finds nothing left and says so; the cost is then in your Vast billing history. When **stop-runner** does destroy the instance, the run summary shows an estimate when the instance's start time is known: the hourly rate times the uptime, without bandwidth.
 
 <Note>
 Keep `if: ${{ always() }}` on `stop-runner`. It is what destroys the instance when your tests fail.
@@ -125,10 +125,10 @@ Keep `if: ${{ always() }}` on `stop-runner`. It is what destroys the instance wh
 
 Every input is listed in [`action.yml`](https://github.com/Teraflop-Inc/vast-gpu-runner/blob/v1/action.yml).
 
-To see roughly what the action will find, use the CLI:
+To see roughly what the action will find, use the [Vast CLI](/cli/hello-world):
 
 ```bash
-vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=24 num_gpus=1 reliability>=0.98 inet_down>=500 disk_space>=40 verified=true rentable=true geolocation notin [CN]' -o dph_total
+vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=24 num_gpus=1 reliability>=0.98 inet_down>=500 disk_space>=40 cpu_arch=amd64 verified=true rentable=true geolocation notin [CN]' -o dph_total
 ```
 
 If an instance does not bring the runner online in time (default 10 minutes), the action destroys it and tries the next offer, up to 3 offers in all (`attempts`).
@@ -156,7 +156,7 @@ jobs:
 
 ## Security
 
-- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and put `start-runner` behind an environment with required reviewers, so no GPU is rented until someone approves (the GPU job waits on it). Turning on **Require approval for all external contributors** under **Settings → Actions → General** covers `pull_request` runs only, not the other events above.
+- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and put `start-runner` behind an environment with required reviewers, so no GPU is rented until someone approves (the GPU job waits on it). GitHub gives `pull_request` runs from forks no secrets, so `start-runner` cannot rent for them even then. Fork runs need an event that gets secrets, such as `pull_request_target` or `issue_comment`. Turning on **Require approval for all external contributors** under **Settings → Actions → General** covers `pull_request` runs only, not the other events above.
 - **Your Vast API key and the admin GitHub token never reach the instance.** They stay on GitHub's hosted runner. The instance gets a single-use runner config, then the GPU job itself.
 - **The GPU job can read the runner config.** It runs as root, and the runner writes its config to files under `/opt/actions-runner`. That lets the job act as its own runner, which is registered for that one job only.
 - **The host can see everything on its machine.** That includes the runner config before the runner uses it, so a dishonest host could take the job, with the job's `GITHUB_TOKEN` and any secret you give it. Give the GPU job no secrets, keep `permissions` read-only, and check out with `persist-credentials: false`.
@@ -167,7 +167,7 @@ jobs:
 | Symptom | Fix |
 |---|---|
 | `No Vast offer matches` | Widen `gpu-name`, lower `min-vram-gb` or `min-reliability`, or raise `max-price`. |
-| `github generate-jitconfig: HTTP 403` | The token lacks **Administration: Read and write** on the repository. |
+| `github list runners: HTTP 403` or `github generate-jitconfig: HTTP 403` | The token lacks **Administration: Read and write** on the repository. |
 | `github run ... attempt ...: HTTP 403` in a janitor warning | The token lacks **Actions: Read**. The instance is left in place until you add it. |
 | `Could not look up pull request #...: ... HTTP 403` | The token lacks **Pull requests: Read**, so a comment-triggered run is refused. |
 | `Refusing to rent a GPU for pull_request from fork ...` | The run could execute a fork's code. See Security. |
