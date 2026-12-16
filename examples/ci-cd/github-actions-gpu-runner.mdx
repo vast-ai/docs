@@ -8,7 +8,7 @@ updatedAt: "Tue Dec 15 2026 00:00:00 GMT+0000 (Coordinated Universal Time)"
 
 GitHub's standard hosted runners have no GPU. With the [`vast-gpu-runner`](https://github.com/Teraflop-Inc/vast-gpu-runner) action (open source, MIT license), each workflow run rents one Vast.ai GPU, runs your GPU job on it as a self-hosted runner, and destroys it when the job ends. You pay only while the instance exists.
 
-In seven test runs on December 8 and 9, 2026, each on one RTX 3090 offered at $0.17 to $0.18 per hour, the runner was usually online about 1.5 to 2.5 minutes (86 to 156 seconds) after the start job began searching. It takes longer when the host must first download the image: one run took 449 seconds (about 7.5 minutes). The running instance's hourly rate can be higher than the offer's: one offer listed at $0.170 per hour showed $0.208 per hour on the instance.
+A development version of the action was tested seven times on December 8 and 9, 2026, each on one RTX 3090 offered at $0.17 to $0.18 per hour. In six of them, the runner was online 86 to 156 seconds (about 1.5 to 2.5 minutes) after the start job began searching. The seventh took 449 seconds (about 7.5 minutes), because the host first had to download the image. On that host PyTorch could not use the GPU, so the GPU job failed. The running instance's hourly rate can be higher than the offer's: one offer listed at $0.170 per hour showed $0.208 per hour on the instance.
 
 {/* Sources, Teraflop-Inc/vast-gpu-runner run logs (gh run view <id> --log):
     2026-12-08, commit bb56df4: "Runner online after" 86s, 109s, 87s, 131s, 102s and offers
@@ -21,12 +21,12 @@ In seven test runs on December 8 and 9, 2026, each on one RTX 3090 offered at $0
 
 ## How it works
 
-1. A `start-runner` job on a free GitHub-hosted runner searches Vast for the cheapest offer matching your filters and rents it.
+1. A `start-runner` job on a GitHub-hosted runner searches Vast for the cheapest offer matching your filters and rents it.
 2. The rented instance downloads the GitHub Actions runner and registers with a just-in-time config: it takes exactly one job, then exits.
 3. Your GPU job runs on it with `runs-on: ${{ needs.start-runner.outputs.label }}`.
 4. A `stop-runner` job destroys the instance, even when the GPU job fails or is canceled.
 
-Each instance carries the label `gha:<owner>/<repo>:<run_id>:...`, so you can find CI instances in the console or with `vastai show instances`.
+Each instance carries the label `gha:<owner>/<repo>:<run_id>:...`, so you can find CI instances in the console or with `vastai show instances-v1 --cols id,status,label,gpu,dph,age`.
 
 ## Before you start
 
@@ -78,7 +78,6 @@ jobs:
           vast-api-key: ${{ secrets.VAST_API_KEY }}
           github-token: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           gpu-name: "RTX 4090,RTX 3090"
-          min-vram-gb: 24
 
   gpu-test:
     needs: start-runner
@@ -120,7 +119,7 @@ Keep `if: ${{ always() }}` on `stop-runner`. It is what destroys the instance wh
 | `max-price` | none | Highest total $/hour to accept |
 | `min-reliability` | `0.98` | Host reliability score |
 | `verified` | `true` | Only verified hosts |
-| `image` | `vastai/pytorch:@vastai-automatic-tag` | Any Docker image. The default has PyTorch in `/venv/main` and is cached on many hosts, so it starts fast. |
+| `image` | `vastai/pytorch:@vastai-automatic-tag` | Any Docker image. The default has PyTorch in `/venv/main`. A host that must download the image first is slower to start. |
 | `exclude-countries` | `CN` | Country codes to skip. GitHub is often slow or unreachable from mainland China. |
 
 Every input is listed in [`action.yml`](https://github.com/Teraflop-Inc/vast-gpu-runner/blob/v1/action.yml).
@@ -128,7 +127,7 @@ Every input is listed in [`action.yml`](https://github.com/Teraflop-Inc/vast-gpu
 To see roughly what the action will find, use the [Vast CLI](/cli/hello-world):
 
 ```bash
-vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=24 num_gpus=1 reliability>=0.98 inet_down>=500 disk_space>=40 cpu_arch=amd64 verified=true rentable=true geolocation notin [CN]' -o dph_total
+vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=16 num_gpus=1 reliability>=0.98 inet_down>=500 disk_space>=40 cpu_arch=amd64 verified=true rentable=true geolocation notin [CN]' -o dph_total
 ```
 
 If an instance does not bring the runner online in time (default 10 minutes), the action destroys it and tries the next offer, up to 3 offers in all (`attempts`).
@@ -160,7 +159,7 @@ jobs:
 - **Your Vast API key and the admin GitHub token never reach the instance.** They stay on GitHub's hosted runner. The instance gets a single-use runner config, then the GPU job itself.
 - **The GPU job can read the runner config.** It runs as root, and the runner writes its config to files under `/opt/actions-runner`. That lets the job act as its own runner, which is registered for that one job only.
 - **The host can see everything on its machine.** That includes the runner config before the runner uses it, so a dishonest host could take the job, with the job's `GITHUB_TOKEN` and any secret you give it. Give the GPU job no secrets, keep `permissions` read-only, and check out with `persist-credentials: false`.
-- **The runner gets only its own unique label,** so no other job can ask for it by name. GitHub may also add its default `self-hosted` label, so do not use `runs-on: self-hosted` alone in the same repository.
+- **The runner is registered with only its own unique label,** so no other job can ask for it by name.
 
 ## Troubleshooting
 
@@ -171,4 +170,5 @@ jobs:
 | `github run ... attempt ...: HTTP 403` in a janitor warning | The token lacks **Actions: Read**. The instance is left in place until you add it. |
 | `Could not look up pull request #...: ... HTTP 403` | The token lacks **Pull requests: Read**, so a comment-triggered run is refused. |
 | `Refusing to rent a GPU for pull_request from fork ...` | The run could execute a fork's code. See Security. |
-| Runner never comes online | The action retries other hosts. If all fail, check the instance log in the Vast console. |
+| `torch.cuda.is_available()` is false or `nvidia-smi` fails in the GPU job | The rented host's GPU could not be used. Rerun the workflow. The rerun rents a new instance, which can be on the same host if that host is still the cheapest match. If it fails again, set `gpu-name` to a different card. |
+| Runner never comes online | The action retries other hosts. If all fail, read the `start-runner` log: it prints each instance's state and Vast's status message while it waits. The instances are destroyed, so their logs are not in the Vast console afterward. |
