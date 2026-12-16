@@ -1,0 +1,174 @@
+---
+title: "GPU CI with GitHub Actions"
+description: "Run your GitHub Actions GPU tests on a Vast.ai GPU that is rented for one job and destroyed afterward."
+slug: "github-actions-gpu-runner"
+createdAt: "Fri Dec 11 2026 00:00:00 GMT+0000 (Coordinated Universal Time)"
+updatedAt: "Tue Dec 15 2026 00:00:00 GMT+0000 (Coordinated Universal Time)"
+---
+
+GitHub's standard hosted runners have no GPU. With the [`vast-gpu-runner`](https://github.com/Teraflop-Inc/vast-gpu-runner) action (open source, MIT license), each workflow run rents one Vast.ai GPU, runs your GPU job on it as a self-hosted runner, and destroys it when the job ends. You pay only while the instance exists.
+
+A development version of the action was tested seven times on December 8 and 9, 2026, each on one RTX 3090 offered at $0.17 to $0.18 per hour. In six of them, the runner was online 86 to 156 seconds (about 1.5 to 2.5 minutes) after the start job began searching. The seventh took 449 seconds (about 7.5 minutes), because the host first had to download the image. On that host PyTorch could not use the GPU, so the GPU job failed. The running instance's hourly rate can be higher than the offer's: one offer listed at $0.170 per hour showed $0.208 per hour on the instance.
+
+{/* Sources, Teraflop-Inc/vast-gpu-runner run logs (gh run view <id> --log):
+    2026-12-08, commit bb56df4: "Runner online after" 86s, 109s, 87s, 131s, 102s and offers
+    $0.170, $0.170, $0.183, $0.170, $0.183/h: runs 48146254698, 48146846039, 48147498989,
+    48148091715, 48148829150.
+    2026-12-09, commit c420db6: 156s, offer $0.183/h: run 48366962953. 449s, offer $0.170/h:
+    run 48364513860; its instance log shows the image layers downloading from 17:41 to 17:47
+    UTC, and that host's GPU then failed the CUDA check.
+    Offer $0.170/h, instance $0.208/h at destroy: run 48141102209 (also 48143155869). */}
+
+## How it works
+
+1. A `start-runner` job on a GitHub-hosted runner searches Vast for the cheapest offer matching your filters and rents it.
+2. The rented instance downloads the GitHub Actions runner and registers with a just-in-time config: it takes exactly one job, then exits.
+3. Your GPU job runs on it with `runs-on: ${{ needs.start-runner.outputs.label }}`.
+4. A `stop-runner` job destroys the instance, even when the GPU job fails or is canceled.
+
+Each instance carries the label `gha:<owner>/<repo>:<run_id>:...`, so you can find CI instances in the console or with `vastai show instances-v1 --cols id,status,label,gpu,dph,age`.
+
+## Before you start
+
+- A Vast.ai account with credit, and an API key from [Keys](https://cloud.vast.ai/manage-keys/) (see [Manage API keys](/guides/reference/api-keys)).
+- A GitHub token that can register runners on your repository. GitHub's built-in `GITHUB_TOKEN` cannot. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the repository with these repository permissions:
+  - **Administration: Read and write**, to create, list and delete the runner.
+  - **Actions: Read**, so the janitor can check the workflow run of an instance that never started.
+  - **Pull requests: Read**, so a run started by a pull request comment can check where the pull request's code comes from.
+  - **Metadata: Read** is included in every fine-grained token.
+
+  A classic token with the `repo` scope also works.
+
+## Step 1: add the secrets
+
+In your repository, open **Settings → Secrets and variables → Actions** and add:
+
+| Name | Value |
+|---|---|
+| `VAST_API_KEY` | Your Vast.ai API key |
+| `RUNNER_ADMIN_TOKEN` | The GitHub token from above |
+
+## Step 2: add the workflow
+
+Save this as `.github/workflows/gpu-tests.yml`. Change the steps in `gpu-test` to run your own tests. Pull requests from forks fail `start-runner` on purpose, so no GPU is rented for code you have not reviewed (see Security). `stop-runner` then fails too, because by default GitHub gives `pull_request` runs from forks no secrets.
+
+```yaml
+name: GPU tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The GPU job runs on a rented machine, so its token gets read access only.
+permissions:
+  contents: read
+
+jobs:
+  start-runner:
+    runs-on: ubuntu-latest
+    outputs:
+      label: ${{ steps.vast.outputs.label }}
+    steps:
+      - id: vast
+        uses: Teraflop-Inc/vast-gpu-runner@v1
+        with:
+          mode: start
+          vast-api-key: ${{ secrets.VAST_API_KEY }}
+          github-token: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          gpu-name: "RTX 4090,RTX 3090"
+
+  gpu-test:
+    needs: start-runner
+    runs-on: ${{ needs.start-runner.outputs.label }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: nvidia-smi
+      - run: /venv/main/bin/python -c "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"
+
+  stop-runner:
+    needs: [start-runner, gpu-test]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Teraflop-Inc/vast-gpu-runner@v1
+        with:
+          mode: stop
+          vast-api-key: ${{ secrets.VAST_API_KEY }}
+          github-token: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          label: ${{ needs.start-runner.outputs.label }}
+```
+
+Push it. The **start-runner** job prints the GPU, offer price, and location it rented. Usually the instance destroys itself as soon as the GPU job ends, so **stop-runner** finds nothing left and says so; the cost is then in your Vast billing history. When **stop-runner** does destroy the instance, the run summary shows an estimate when the instance's start time is known: the hourly rate times the uptime, without bandwidth.
+
+<Note>
+Keep `if: ${{ always() }}` on `stop-runner`. It is what destroys the instance when your tests fail.
+</Note>
+
+## Choosing a GPU
+
+| Input | Default | What it does |
+|---|---|---|
+| `gpu-name` | any | Comma-separated GPU names as Vast lists them: `RTX 4090`, `RTX 3090`, `RTX 5090`, `L4`, `A100 SXM4`, `H100 SXM` |
+| `min-vram-gb` | `16` | Minimum memory per GPU |
+| `num-gpus` | `1` | GPUs per instance |
+| `max-price` | none | Highest total $/hour to accept |
+| `min-reliability` | `0.98` | Host reliability score |
+| `verified` | `true` | Only verified hosts |
+| `image` | `vastai/pytorch:@vastai-automatic-tag` | Any Docker image. The default has PyTorch in `/venv/main`. A host that must download the image first is slower to start. |
+| `exclude-countries` | `CN` | Country codes to skip. GitHub is often slow or unreachable from mainland China. |
+
+Every input is listed in [`action.yml`](https://github.com/Teraflop-Inc/vast-gpu-runner/blob/v1/action.yml).
+
+To see roughly what the action will find, use the [Vast CLI](/cli/hello-world):
+
+```bash
+vastai search offers 'gpu_name in ["RTX 4090","RTX 3090"] gpu_ram>=16 num_gpus=1 reliability>=0.98 inet_down>=500 disk_space>=40 cpu_arch=amd64 verified=true rentable=true geolocation notin [CN]' -o dph_total
+```
+
+If an instance does not bring the runner online in time (default 10 minutes), the action destroys it and tries the next offer, up to 3 offers in all (`attempts`).
+
+## Cleaning up leaked instances
+
+The action destroys instances in three ways: the `stop-runner` job, the instance destroying itself when its one job ends, and a self-destroy timer (`max-runtime-minutes`, 240 by default). As a fourth layer, schedule the janitor. It destroys this repository's `gha:` instances older than `max-age-minutes`. An instance that never started has no start time and never runs its own timer, so the janitor destroys it once the workflow run that rented it has completed or been deleted. Without `github-token`, or without **Actions: Read**, it cannot check that run, so it leaves the instance and the janitor run shows a warning.
+
+```yaml
+name: Vast runner janitor
+on:
+  schedule:
+    - cron: "17 * * * *"
+jobs:
+  janitor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Teraflop-Inc/vast-gpu-runner@v1
+        with:
+          mode: janitor
+          vast-api-key: ${{ secrets.VAST_API_KEY }}
+          github-token: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          max-age-minutes: 240
+```
+
+## Security
+
+- **Runs that could execute a fork's code are refused by default.** The action checks `pull_request`, `pull_request_target`, `pull_request_review`, `pull_request_review_comment`, `workflow_run`, `check_run`, `check_suite`, `status`, and `issue_comment` on a pull request, and refuses when the code comes from a fork or it cannot tell. To allow forks, set `allow-fork-prs: true` and put `start-runner` behind an environment with required reviewers, so no GPU is rented until someone approves (the GPU job waits on it). By default GitHub gives `pull_request` runs from forks no secrets, so `start-runner` cannot rent for them even then. Fork runs need an event that gets secrets, such as `pull_request_target` or `issue_comment`. With `pull_request_target`, check out the pull request's head commit in the GPU job only, and keep that job free of secrets. **Require approval for all external contributors** under **Settings → Actions → General** does not cover those events, so use the environment.
+- **Your Vast API key and the admin GitHub token never reach the instance.** They stay on GitHub's hosted runner. The instance gets a single-use runner config, then the GPU job itself.
+- **The GPU job can read the runner config.** It runs as root, and the runner writes its config to files under `/opt/actions-runner`. That lets the job act as its own runner, which is registered for that one job only.
+- **The host can see everything on its machine.** That includes the runner config before the runner uses it, so a dishonest host could take the job, with the job's `GITHUB_TOKEN` and any secret you give it. Give the GPU job no secrets, keep `permissions` read-only, and check out with `persist-credentials: false`.
+- **The runner is registered with only its own unique label,** so no other job can ask for it by name.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `No Vast offer matches` | Widen `gpu-name`, lower `min-vram-gb` or `min-reliability`, or raise `max-price`. |
+| `github list runners: HTTP 403` or `github generate-jitconfig: HTTP 403` | The token lacks **Administration: Read and write** on the repository. |
+| `github run ... attempt ...: HTTP 403` in a janitor warning | The token lacks **Actions: Read**. The instance is left in place until you add it. |
+| `Could not look up pull request #...: ... HTTP 403` | The token lacks **Pull requests: Read**, so a comment-triggered run is refused. |
+| `Refusing to rent a GPU for pull_request from fork ...` | The run could execute a fork's code. See Security. |
+| `torch.cuda.is_available()` is false or `nvidia-smi` fails in the GPU job | The rented host's GPU could not be used. Rerun the workflow. The rerun rents a new instance, which can be on the same host if that host is still the cheapest match. If it fails again, set `gpu-name` to a different card. |
+| Runner never comes online | The action retries other hosts. If all fail, read the `start-runner` log: it prints each instance's state and Vast's status message while it waits. The instances are destroyed, so their logs are not in the Vast console afterward. |
