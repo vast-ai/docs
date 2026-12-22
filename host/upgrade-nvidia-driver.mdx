@@ -1,34 +1,41 @@
 ---
 title: "Upgrade the NVIDIA driver"
-description: "Check whether your Ubuntu host needs an R580 or R595 update and verify the driver before you relist."
+description: "Find your driver branch and the recommended next step for your Ubuntu host."
 ---
 
 <Warning>
-  **Draft for review.** These targets are proposed. Use the [published guide](https://docs.vast.ai/host/upgrade-nvidia-driver) for live machines.
+  **Draft for review.** Use the [published guide](https://docs.vast.ai/host/upgrade-nvidia-driver) for live machines.
 </Warning>
 
-## 1. Check whether you need an update
+**We recommend keeping your current driver branch up to date with the latest stable minor or patch release compatible with your GPU and kernel.** For example, updating from `580.178.04` to `580.196.11` keeps you on R580.
 
-Run this command on the host. It shows each GPU's name, compute capability and current driver. You can check without interrupting rentals.
+## 1. Find your driver and next step
+
+You can check your driver without interrupting rentals. Run this on the host.
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader
 ```
 
-Use the first number in the driver version to find your branch. For example, `580.178.04` is on R580.
+The last column shows the driver version. Use the number before the first dot to find your row. For example, `610.57.04` is **R610**.
 
-| Current driver | Compute capability | Proposed update | Package |
-| --- | --- | --- | --- |
-| 580.x | Below 7.5 (Maxwell, Pascal, Volta) | **580.196.11** | `nvidia-driver-580` |
-| 580.x | 7.5 or higher (Turing or newer) | **580.196.11** | `nvidia-open` |
-| 595.x | 7.5 or higher | **595.112.13** | `nvidia-open` |
+| Current driver | December security update | What to do |
+| --- | --- | --- |
+| **R580** | `580.196.11` | Stay on R580. Use steps 2–6 to update. |
+| **R595** | `595.112.13` | Stay on R595. Use steps 2–6 to update. |
+| **R610** | No R610 fix listed | Check for a newer R610 patch and plan a move to a supported branch. |
+| **R615** | No R615 fix listed | Check for a newer R615 patch and plan a move to a supported branch. |
+| **R620** | Tesla `620.70.10` · RTX PRO, RTX and Quadro `620.73.04` | Stay on R620. Choose the latest compatible R620 patch for your GPU family. |
+| **Other branches**, including R570 and R590 | No fix listed for these branches | Check which supported branch fits your GPU before changing versions. |
 
-**Already at or above the version in your row?** You're done for this update. Never downgrade to match the table.
+The versions above come from [NVIDIA's December 2026 Linux bulletin](https://nvidia.custhelp.com/app/answers/detail/a_id/5950). They apply to the products listed there. For GeForce and other unlisted GPUs, check [NVIDIA's driver downloads](https://www.nvidia.com/en-us/drivers/) for your exact model. A branch's latest patch may still lack the December fix.
 
-**No matching row?** This procedure only covers updates within R580 and R595. If you use R570, R610, R615, R620 or another branch, follow your machine-specific guidance. If your notice conflicts with this page, contact Vast Support with your machine ID and the output above before changing drivers.
+**Already on the listed version or a newer patch in the same branch?** Skip the installation steps. Never downgrade to match the table.
+
+**On a branch other than R580 or R595?** Skip steps 2–6. Follow the instructions for your machine in your notice. If you need a branch change or the notice only links here, open **Support Chat** in the [Vast console](https://cloud.vast.ai) and share your machine ID and the output above.
 
 <Note>
-  Check your kernel with `uname -r`. If you run or plan to boot Linux 7.4 with R580, stop and contact Support about the [reported build issue](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629). Also check with Support if the GPU query fails, your GPUs need different rows, your system uses a vendor-managed driver, or your notice does not confirm the target for your GPU.
+  Before updating R580, check your kernel with `uname -r`. If you run or plan to boot Linux 7.4, stop and ask Support about the [reported build issue](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629). Also check with Support if the GPU query fails, your GPUs need different packages, or your driver is vendor-managed.
 </Note>
 
 ## 2. Schedule maintenance and choose your package
@@ -39,23 +46,25 @@ Use the first number in the driver version to find your branch. For example, `58
   During the window, [unlist the machine](/host/cli/unlist-machine) and confirm that no instances remain. The GPUs will be unavailable and the host will reboot. Stop if there's any risk of data loss. You are responsible for interruptions. Work outside the window may count as an operational failure.
 </Danger>
 
-In Bash, run **only the block for your row**. Keep this shell open. If you reconnect, set these variables again.
+Use the **second column** from step 1 for compute capability. If no block matches your hardware, stop and contact Support.
 
-**R580 below 7.5**
+In Bash, run **only the block for your branch and compute capability**. These examples pin the December versions. If NVIDIA offers a newer stable patch for your GPU on the same branch, set `DRIVER_VERSION` to that full version instead. Keep this shell open and set the variables again if you reconnect.
+
+**R580 with compute capability below 7.5** (Maxwell, Pascal or Volta)
 
 ```bash
 DRIVER_VERSION=580.196.11
 DRIVER_PACKAGE=nvidia-driver-580
 ```
 
-**R580 at 7.5 or higher**
+**R580 with compute capability 7.5 or higher** (Turing or newer)
 
 ```bash
 DRIVER_VERSION=580.196.11
 DRIVER_PACKAGE=nvidia-open
 ```
 
-**R595 at 7.5 or higher**
+**R595 with compute capability 7.5 or higher** (Turing or newer)
 
 ```bash
 DRIVER_VERSION=595.112.13
