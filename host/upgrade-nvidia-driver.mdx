@@ -1,51 +1,59 @@
 ---
 title: "Upgrade the NVIDIA driver"
-description: "Look up the recommended driver version for your GPU and update an Ubuntu host on R580 or R595."
+description: "Find the recommended Linux driver for your GPU and learn how to patch R580 or R595 on Ubuntu."
 ---
 
 <Warning>
   **Draft for review.** Use the [published guide](https://docs.vast.ai/host/upgrade-nvidia-driver) for live machines.
 </Warning>
 
-**Use the latest stable minor or patch release compatible with your GPU and kernel.** Stay on your current branch when it has the fixes you need. The table gives recommended baselines and may lag behind NVIDIA's latest releases.
+**Patch your current branch when it has a security fix for your GPU.** Install the latest stable minor or patch release compatible with your GPU and kernel. The versions below are recommended baselines. Newer releases may be available.
 
 ## 1. Find your target version
 
-Run this on the host. You can check the driver without interrupting rentals.
+Run this on the host without interrupting rentals.
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader
 ```
 
-Use the GPU name in the first column and the driver version in the last. The number before the first dot is your branch. For example, `580.178.04` is **R580**.
+Read the GPU name in the first column and the driver version in the last. The number before the first dot is your branch. For example, `595.91.07` is **R595**.
 
-| Installed driver | GPU | Recommended baseline |
-| --- | --- | --- |
-| R575 or earlier | Maxwell or newer, if supported by R580 | `580.196.11` |
-| R580 | Any GPU supported by R580 | `580.196.11` |
-| R590 or R595 | Turing or newer | `595.112.13` |
-| R610, R615 or R620 | Data center (Tesla, A100, H100) | `620.70.10` |
-| R610, R615 or R620 | RTX PRO, RTX, Quadro or compatible GeForce | `620.73.04` |
+Find your branch below. Use **Data center** for Tesla, A100, H100 and similar GPUs. Use **RTX** for RTX PRO, RTX, Quadro and compatible GeForce cards.
 
-**Already at or above the baseline on the target branch?** You meet this recommendation. Check for newer patches periodically. Never downgrade to match the table.
+| Installed branch | Recommended action | Data center | RTX |
+| --- | --- | --- | --- |
+| R575 or earlier | Move to R580 LTS | `580.196.11` | `580.196.11` |
+| R580 | Patch R580 LTS | `580.196.11` | `580.196.11` |
+| R590 | Move to R620 LTS | `620.70.10` | `620.73.04` |
+| R595 | Patch R595 | `595.112.13` | `595.112.13` |
+| R610 | Move to R620 LTS | `620.70.10` | `620.73.04` |
+| R615 | Move to R620 LTS | `620.70.10` | `620.73.04` |
+| R620 | Patch R620 LTS | `620.70.10` | `620.73.04` |
+| Other or unknown | Contact Support | — | — |
 
-### If you're on R610 or R615
+**Already at or above the baseline on the recommended branch?** Keep your installed version and check regularly for patches. Never downgrade to match the table.
 
-Plan a move to **R620**. [NVIDIA's December 2026 security bulletin](https://nvidia.custhelp.com/app/answers/detail/a_id/5950) lists no fixed release on R610 or R615. For example, an H100 running `610.57.04` should target `620.70.10` or a newer compatible R620 patch. For an RTX PRO 6000 Workstation Edition on the same driver, the baseline is `620.73.04`.
+- **RTX 4090 on `595.91.07`** — Stay on R595 and update to `595.112.13` or later.
+- **H100 on `610.57.04`** — Move to R620 and install `620.70.10` or later.
 
-Vast doesn't directly support R620 yet. Confirm the upgrade path for your machine with Vast Support before switching.
+[NVIDIA's December 2026 security bulletin](https://nvidia.custhelp.com/app/answers/detail/a_id/5950) lists fixes for R580, R595 and R620 only. GeForce targets are Vast recommendations. The bulletin doesn't name GeForce.
+
+[NVIDIA's data center support schedule](https://docs.nvidia.com/datacenter/tesla/drivers/latest/supported-drivers-and-cuda-toolkit-versions.html) lists R580 and R620 as long-term support (LTS) branches. R595 receives production support through March 2027.
 
 ### Choose your installation path
 
-Check your exact model on [NVIDIA's driver downloads page](https://www.nvidia.com/en-us/drivers/). For GeForce, the table gives suggested versions only. NVIDIA doesn't list GeForce in the December bulletin.
+Check your exact GPU on [NVIDIA's driver downloads page](https://www.nvidia.com/en-us/drivers/). R580 requires Maxwell or newer. R595 and R620 require Turing or newer. Confirm that the release supports your model, kernel and workloads.
 
-- **Updating within R580 or R595?** Follow steps 2–6. For example, update `595.91.07` to `595.112.13` or a newer stable R595 patch.
-- **Switching branches or updating R620?** Confirm support for your GPU, kernel and workloads. Follow the maintenance precautions in step 2, then use [NVIDIA's Ubuntu installation guide](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html) for your target branch. Skip the R580 and R595 commands below. On NVSwitch systems, match Fabric Manager to the driver version exactly.
+- **Patching R580 or R595 on Ubuntu?** Follow steps 2–6 below.
+- **Changing branches or patching R620?** Complete the maintenance precautions in step 2, then follow [NVIDIA's installation instructions](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html) for your chosen release. Skip the R580 and R595 package commands below. On NVSwitch systems, confirm that Fabric Manager is available for the exact driver version before removing the current driver.
 
-If no row matches, your notice conflicts with the table, or you need help switching branches, share your machine ID and the command output above in **Support Chat** in the [Vast console](https://cloud.vast.ai).
+<Warning>
+  Vast doesn't directly support R620 yet. Confirm compatibility with Vast Support before moving to R620. If your branch is missing, your notice conflicts with the table or you can't find the target release, send your machine ID and the command output above in **Support Chat** in the [Vast console](https://cloud.vast.ai).
+</Warning>
 
 <Note>
-  Before updating R580, check your kernel with `uname -r`. If you run or plan to boot Linux 7.4, stop and ask Support about the [reported build issue](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629). Also check with Support if the GPU query fails, your GPUs need different packages, or your driver is vendor-managed.
+  Before installing R580, check your kernel with `uname -r`. If you run or plan to boot Linux 7.4, stop and ask Support about the [reported build issue](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629). Also check with Support if the GPU query fails, your GPUs need different packages, or your driver is vendor-managed.
 </Note>
 
 ## 2. Schedule maintenance
