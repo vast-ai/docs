@@ -12,7 +12,9 @@ paths:
     get:
       summary: show subaccounts
       description: |
-        Retrieve a list of subaccounts associated with the authenticated user's account.
+        Retrieve a list of subaccounts associated with the authenticated user's account, with each one's remaining
+        credit, any amount owed and its lifetime spend. A parent funds a subaccount with `transfer_credit` and moves
+        unused credit back with `transfer_credit`'s `sender`.
 
         CLI Usage: `vastai show subaccounts`
       security:
@@ -33,6 +35,21 @@ paths:
                         id:
                           type: integer
                           description: The unique identifier of the subaccount.
+                        email:
+                          type: string
+                          description: The subaccount's email.
+                        credit:
+                          type: number
+                          description: 'Remaining credit in USD, what the subaccount can still spend: transfer_credit
+                            adds to it, and a parent''s pull-back (sender) takes from it.'
+                        balance:
+                          type: number
+                          description: Amount owed after the subaccount's credit is applied, in USD. 0, or negative
+                            when charges exceed its credit.
+                        total_spend:
+                          type: number
+                          description: 'Lifetime balance movement in USD, excluding referral earnings: grows more
+                            negative as the subaccount is charged.'
                         parent_id:
                           type: integer
                           description: The ID of the parent account.
@@ -49,6 +66,9 @@ paths:
                           nullable: true
                           description: The timestamp when the subaccount was deleted,
                             if applicable.
+                  msg:
+                    type: string
+                    description: Optional warning when some subaccounts' derived keys could not be returned.
         '401':
           description: Unauthorized access due to invalid or missing authentication
             token.

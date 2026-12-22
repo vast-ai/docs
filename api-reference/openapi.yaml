@@ -9231,7 +9231,12 @@ paths:
     get:
       summary: show subaccounts
       description: 'Retrieve a list of subaccounts associated with the authenticated
-        user''s account.
+        user''s account, with each one''s remaining
+
+        credit, any amount owed and its lifetime spend. A parent funds a subaccount
+        with `transfer_credit` and moves
+
+        unused credit back with `transfer_credit`''s `sender`.
 
 
         CLI Usage: `vastai show subaccounts`'
@@ -9253,6 +9258,24 @@ paths:
                         id:
                           type: integer
                           description: The unique identifier of the subaccount.
+                        email:
+                          type: string
+                          description: The subaccount's email.
+                        credit:
+                          type: number
+                          description: 'Remaining credit in USD, what the subaccount
+                            can still spend: transfer_credit adds to it, and a parent''s
+                            pull-back (sender) takes from it.'
+                        balance:
+                          type: number
+                          description: Amount owed after the subaccount's credit is
+                            applied, in USD. 0, or negative when charges exceed its
+                            credit.
+                        total_spend:
+                          type: number
+                          description: 'Lifetime balance movement in USD, excluding
+                            referral earnings: grows more negative as the subaccount
+                            is charged.'
                         parent_id:
                           type: integer
                           description: The ID of the parent account.
@@ -9270,6 +9293,10 @@ paths:
                           format: date-time
                           description: The timestamp when the subaccount was deleted,
                             if applicable.
+                  msg:
+                    type: string
+                    description: Optional warning when some subaccounts' derived keys
+                      could not be returned.
         '401':
           description: Unauthorized access due to invalid or missing authentication
             token.
@@ -9591,7 +9618,25 @@ paths:
         The recipient can be specified by either email address or user ID.
 
 
-        CLI Usage: `vastai transfer credit <recipient_email> <amount>`'
+        A parent account can also move unused credit back from one of its sub-accounts:
+        set `sender` to the
+
+        sub-account''s id and `recipient` to yourself. Use `GET /api/v0/subaccounts/`
+        to see each sub-account''s
+
+        remaining `credit`.
+
+
+        Set `idempotency_key` to make a retry safe: a retry with the same key and
+        the same arguments returns the
+
+        first response and moves no credit. Keys are kept for 7 days.
+
+
+        CLI Usage: `vastai transfer credit <recipient_email> <amount>`, or
+
+        `vastai transfer credit --from <subaccount_id> --recipient me --amount <amount>
+        --idempotency-key <key>`'
       security:
       - BearerAuth: []
       parameters: []
@@ -9619,6 +9664,22 @@ paths:
                   type: string
                   description: Client identifier (usually "me")
                   example: me
+                sender:
+                  type: string
+                  description: 'Optional. Absent or "me": you send. The numeric id
+                    of one of your sub-accounts: credit moves from it to you (the
+                    recipient must be you).'
+                  example: me
+                idempotency_key:
+                  type: string
+                  description: Optional, 1 to 128 characters of A-Z, a-z, 0-9, ".",
+                    "_", ":" and "-". A retry with the same key and arguments returns
+                    the first response and moves no credit; the same key with other
+                    arguments is a 409.
+                  minLength: 1
+                  maxLength: 128
+                  pattern: ^[A-Za-z0-9._:-]+$
+                  example: payroll-2026-11-27-researcher-7
                 apikey_id:
                   type: string
                   description: Optional API key identifier for audit logging
@@ -9659,6 +9720,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Forbidden, when `sender` is set: `not_your_subaccount`, sender
+            is not one of your sub-accounts; `sender_frozen`, the sub-account cannot
+            transfer credit; `no_overrides`, a key acting as another account'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: string
+                    enum:
+                    - not_your_subaccount
+                    - sender_frozen
+                    - no_overrides
+                  msg:
+                    type: string
+                    example: sender must be one of your sub-accounts
+        '409':
+          description: 'Conflict: `idempotency_key_reused`, the key was already used
+            with different arguments; `idempotency_key_busy`, the first request with
+            this key is still running, so retry'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: string
+                    enum:
+                    - idempotency_key_reused
+                    - idempotency_key_busy
+                  msg:
+                    type: string
+                    example: Retry the request.
         '429':
           description: Too Many Requests
           content:
