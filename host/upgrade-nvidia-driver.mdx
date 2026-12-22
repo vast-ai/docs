@@ -1,21 +1,23 @@
 ---
 title: "Upgrade the NVIDIA Driver"
-description: "Bring a host machine up to the minimum NVIDIA driver version Vast asks for, built by DKMS and held at that version."
+description: "Update your host’s NVIDIA driver with DKMS and keep it at the selected version."
 ---
 
-**Stay on your current branch unless the table recommends a switch.** Use the latest stable minor or patch release compatible with your GPU and kernel. The versions below are Vast’s recommended baselines and may lag behind the latest releases.
+**Stay on your current branch unless the table below recommends a switch.** Use the latest stable minor or patch release compatible with your GPUs and kernel.
 
-## 1. Find your target version
+## Upgrade instructions
 
-Run this on the host without interrupting rentals.
+### 1. Find your target version
+
+Run this on each affected host.
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader
 ```
 
-Read the GPU name in the first column and the driver version in the last. The number before the first dot is your branch. For example, `595.91.07` is **R595**.
+Each row shows the GPU name, compute capability and driver version. The number before the first dot in the driver version is your branch. For example, `595.91.07` is **R595**.
 
-Find your branch below. Use **Data center** for Tesla, A100, H100 and similar GPUs. Use **RTX** for RTX PRO, RTX, Quadro and compatible GeForce cards.
+Find your installed branch below. Use **Data center** for Tesla, A100, H100 and other [NVIDIA data center GPUs](https://developer.nvidia.com/cuda/gpus). Use **RTX** for RTX PRO, RTX, Quadro and compatible GeForce cards.
 
 | Installed branch | Recommended action | Data center | RTX |
 | --- | --- | --- | --- |
@@ -28,33 +30,41 @@ Find your branch below. Use **Data center** for Tesla, A100, H100 and similar GP
 | R620 | Patch R620 LTS | `620.70.10` | `620.73.04` |
 | Other or unknown | Contact Support | — | — |
 
-**Use DKMS when installing NVIDIA drivers.** DKMS rebuilds the NVIDIA kernel module after kernel updates, helping prevent GPUs from becoming unavailable after a reboot.
+*The table shows Vast’s recommended baselines. Newer releases may be available.*
 
-**Already at or above the baseline on the recommended branch?** Keep your installed version and check regularly for patches. Never downgrade to match the table.
+<Check>
+  **Already at or above the baseline on the recommended branch?** You can stop here. Check periodically for patches and never downgrade to match the table.
+</Check>
 
-- **RTX 4090 on `595.91.07`** — Stay on R595 and update to `595.112.13` or later.
-- **H100 on `610.57.04`** — Move to R620 and install `620.70.10` or later.
+**Use DKMS** so the NVIDIA kernel module rebuilds after kernel updates. This helps keep GPUs available after a reboot.
 
-### Choose your installation path
+Confirm on [NVIDIA’s driver downloads page](https://www.nvidia.com/en-us/drivers/) that the driver supports **every GPU** on the host. R580 requires Maxwell or newer. R595 and R620 require Turing or newer. Check kernel and workload compatibility too.
 
-Check your exact GPU on [NVIDIA's driver downloads page](https://www.nvidia.com/en-us/drivers/). R580 requires Maxwell or newer. R595 and R620 require Turing or newer. Confirm that the recommended driver supports every GPU on your machine, your kernel and your workloads.
+**Before scheduling maintenance, check the requirements for your hardware.**
 
-**Hopper GPUs (including H100)** — If your GPU is [subrevision 3](https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html), confirm VBIOS `96.00.68.00.xx` or newer before upgrading. Older firmware prevents GPU initialization.
+<AccordionGroup>
+  <Accordion title="Maxwell, Pascal or Volta — use the proprietary R580 driver">
+    Follow steps 2–6 with `nvidia-driver-580`, including when moving a V100 from R570. NVIDIA’s [open kernel modules](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/610/kernel-modules.html) don’t support these GPUs.
+  </Accordion>
+  <Accordion title="Hopper (including H100) — check firmware">
+    For [subrevision 3](https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-620-70-10/index.html), confirm VBIOS `96.00.68.00.xx` or newer before upgrading. Older firmware prevents GPU initialization.
+  </Accordion>
+  <Accordion title="NVSwitch (HGX or DGX) — check Fabric Manager and NVLSM">
+    On R580 and R595, [Fabric Manager](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html) must match the driver version exactly. R620 uses [standalone Fabric Manager and IMEX packages](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/620/optional-components.html).
 
-**NVSwitch systems** — On R580 and R595, [Fabric Manager](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html) must match the driver version exactly. For R620, follow [NVIDIA's instructions for the standalone Fabric Manager and IMEX packages](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/620/optional-components.html).
-
-- **Patching R580 or R595 on Ubuntu?** Follow steps 2–6 below.
-- **Changing branches or patching R620?** Complete the maintenance precautions in step 2, then follow [NVIDIA's installation instructions](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html) for your chosen release. Skip the R580 and R595 package commands below.
+    Fourth-generation NVSwitch systems, including B200 and B300, also require NVLink Subnet Manager (NVLSM). Check [NVIDIA’s installation requirements](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html#systems-using-fourth-generation-nvswitches-or-later) before removing the driver.
+  </Accordion>
+</AccordionGroup>
 
 <Warning>
-  Vast doesn't directly support R620 yet. Confirm compatibility with Vast Support before moving to R620. If your branch is missing, your notice conflicts with the table or you can't find the target release, send your machine ID and the command output above in **Support Chat** in the [Vast console](https://cloud.vast.ai).
+  Vast doesn’t directly support R620 yet. Confirm compatibility with Support before switching to R620. For this check, missing releases or conflicting notices, send your machine ID and step 1 output to **Support Chat** in the [Vast console](https://cloud.vast.ai).
 </Warning>
 
 <Note>
   Before installing R580, check your kernel with `uname -r`. If you run or plan to boot Linux 7.4, stop and ask Support about the [reported build issue](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629). Also check with Support if the GPU query fails, your GPUs need different packages, or your driver is vendor-managed.
 </Note>
 
-## 2. Schedule maintenance
+### 2. Schedule maintenance
 
 [Schedule maintenance](/host/set-maintenance-window) at least **48 hours ahead**. This warns renters. It leaves the machine listed and instances in place.
 
@@ -62,36 +72,36 @@ Check your exact GPU on [NVIDIA's driver downloads page](https://www.nvidia.com/
   During the window, [unlist the machine](/host/cli/unlist-machine) and confirm that no instances remain. The GPUs will be unavailable and the host will reboot. Stop if there's any risk of data loss. You are responsible for interruptions. Work outside the window may count as an operational failure.
 </Danger>
 
-### Choose your package for an R580 or R595 update
+**Switching branches or patching R620?** Check `apt-mark showhold` during maintenance. If driver packages are held, confirm the target packages are available, then run `sudo apt-mark unhold` with only the affected driver package names.
 
-The remaining steps only cover updates within R580 or R595. Use the **second column** from step 1 for compute capability. If no block matches your hardware, stop and contact Support.
+- **Installing R580 or patching R595 on Ubuntu** — Continue below.
+- **Installing or patching R620** — Skip steps 3–5. Follow [NVIDIA’s Ubuntu instructions](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html) and any NVSwitch requirements above. Verify the module for the boot kernel before rebooting, then run the checks in [step 6](#6-reboot-and-verify-every-gpu) before relisting.
 
-Choose **one** block below. The examples pin the recommended baseline. If you choose a newer compatible patch on the same branch, replace the value of `DRIVER_VERSION` with its full version number before running the block in Bash. Keep this shell open and set the variables again if you reconnect.
+### 3. Choose the driver and check the build tools
 
-**R580 with compute capability below 7.5** (Maxwell, Pascal or Volta)
-
-```bash
-DRIVER_VERSION=580.196.11
-DRIVER_PACKAGE=nvidia-driver-580
-```
-
-**R580 with compute capability 7.5 or higher** (Turing or newer)
+Run this in Bash. Enter the full R580 or R595 version from the table or a newer compatible patch on that branch. Keep this shell open. If you reconnect, set both variables again.
 
 ```bash
-DRIVER_VERSION=580.196.11
-DRIVER_PACKAGE=nvidia-open
+unset DRIVER_PACKAGE
+read -r -p "Full NVIDIA driver version from step 1: " DRIVER_VERSION
 ```
 
-**R595 with compute capability 7.5 or higher** (Turing or newer)
+Choose **one** package using the compute capability in the second column from step 1. If no single option fits every GPU, stop and contact Support.
 
-```bash
-DRIVER_VERSION=595.112.13
-DRIVER_PACKAGE=nvidia-open
-```
+<AccordionGroup>
+  <Accordion title="Maxwell, Pascal or Volta (5.0 to below 7.5) — R580 only">
+    ```bash
+    DRIVER_PACKAGE=nvidia-driver-580
+    ```
+  </Accordion>
+  <Accordion title="Turing or newer (7.5 and above) — R580 or R595">
+    ```bash
+    DRIVER_PACKAGE=nvidia-open
+    ```
+  </Accordion>
+</AccordionGroup>
 
-## 3. Check the build tools and driver package
-
-DKMS builds the driver for your kernel and rebuilds it after kernel updates. Install the matching headers and compiler. Ubuntu 22.04's HWE kernel needs GCC 12.
+Install the matching kernel headers and compiler. Ubuntu 22.04's HWE kernel needs GCC 12.
 
 ```bash
 sudo apt-get install linux-headers-$(uname -r) $(dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${source:Package}\n' 'linux-image-*' 2>/dev/null | awk '$1 ~ /^[hi]i/ && $3 ~ /^linux-meta/ { sub(/^linux-image-(extra-)?/, "linux-headers-", $2); print $2 }' | sort -u)
@@ -114,12 +124,17 @@ sudo dpkg -i cuda-keyring_1.1-1_all.deb && sudo apt-get update
 If the update reports any errors, stop. See [Signed-By conflicts](#if-apt-get-update-reports-a-signed-by-conflict).
 
 ```bash
-apt-cache policy nvidia-driver-pinning-$DRIVER_VERSION | grep Candidate
+if [[ $DRIVER_VERSION =~ ^(580|595)\.[0-9]+\.[0-9]+$ ]] &&
+   [[ $DRIVER_PACKAGE == nvidia-open || $DRIVER_PACKAGE == nvidia-driver-580 && $DRIVER_VERSION == 580.* ]]; then
+  apt-cache policy "nvidia-driver-pinning-$DRIVER_VERSION" | grep Candidate
+else
+  echo "Stop and check the version and package in step 3."
+fi
 ```
 
-Continue only if the candidate begins with the version you chose. If you see `(none)`, no result or a different version, **stop before removing the current driver**.
+**Stop before removing the current driver** unless the candidate matches the full version you chose. If the candidate is missing or different, contact Support.
 
-## 4. Replace the driver
+### 4. Replace the driver
 
 Confirm the machine is unlisted and empty. If you used NVIDIA's `.run` installer, uninstall it first.
 
@@ -144,26 +159,30 @@ Answer **n** and stop if the removal list includes the NVIDIA container toolkit 
 [Pin the target version](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/version-locking.html). Stop if this fails.
 
 ```bash
-sudo apt-get install nvidia-driver-pinning-$DRIVER_VERSION
+sudo apt-get install "nvidia-driver-pinning-${DRIVER_VERSION:?Enter the version first}"
 ```
 
-Choose **one** install command. Confirm that APT offers the version you selected.
+Choose **one** installation path. Confirm APT offers the selected version before accepting.
 
-**Standard host**
+<AccordionGroup>
+  <Accordion title="Standard host without NVSwitch">
+    ```bash
+    sudo apt-get install "${DRIVER_PACKAGE:?Choose a package in step 3}"
+    ```
+  </Accordion>
+  <Accordion title="NVSwitch before fourth generation (including HGX A100 and H100)">
+    On ARM64, omit `libnvsdm`.
 
-```bash
-sudo apt-get install $DRIVER_PACKAGE
-```
+    ```bash
+    sudo apt-get install "${DRIVER_PACKAGE:?Choose a package in step 3}" nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex
+    ```
+  </Accordion>
+  <Accordion title="Fourth-generation NVSwitch (including B200 and B300)">
+    Follow [NVIDIA’s NVLink 5 instructions](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html#systems-using-fourth-generation-nvswitches-or-later) for your pinned branch. Confirm both Fabric Manager and NVLSM are installed before continuing.
+  </Accordion>
+</AccordionGroup>
 
-**NVSwitch host (HGX or DGX)**
-
-On ARM64, omit `libnvsdm`.
-
-```bash
-sudo apt-get install $DRIVER_PACKAGE nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex
-```
-
-## 5. Verify the build before rebooting
+### 5. Verify the build before rebooting
 
 Check the module for the newest kernel in `/boot`. If you boot a different kernel, check its exact version instead.
 
@@ -179,7 +198,7 @@ Hold the driver packages to prevent automatic version changes.
 sudo apt-mark hold $(dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\t${source:Package}\n' | awk -F'\t' '$1 ~ /^[hi]i/ && $3 ~ /^(nvidia-graphics-drivers|nvidia-kmod-open|nvidia-open|cuda-drivers|nvidia-settings|nvidia-persistenced|nvidia-modprobe|nvidia-xconfig|(nvidia-)?fabric-?manager|libnvidia-nscq|libnvsdm|(nvidia-)?imex|nvlink5|nvidia-driver-pinning)/ { print $2 }')
 ```
 
-## 6. Reboot and verify every GPU
+### 6. Reboot and verify every GPU
 
 ```bash
 sudo reboot
@@ -193,8 +212,17 @@ nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 
 If a GPU is missing or the version differs, keep the machine unlisted and [troubleshoot the driver](#if-nvidia-smi-fails-after-the-reboot). If you can't reconnect, see [boot recovery](/host/upgrade-kernel#if-the-machine-does-not-come-back).
 
+<Accordion title="NVSwitch hosts — verify the fabric before relisting">
+  ```bash
+  systemctl is-active nvidia-fabricmanager
+  nvidia-smi -q
+  ```
+
+  Fabric Manager must be `active`. Where supported, check every GPU’s **Fabric** section for state `Completed` and status `Success`. If a check fails, keep the host unlisted and [troubleshoot fabric initialization](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html#initializing-nvswitch-and-nvlink).
+</Accordion>
+
 <Check>
-  Once all GPUs report the target version and the machine is healthy, you can relist it.
+  Relist only after every GPU reports the target version and all applicable health checks pass.
 </Check>
 
 ## Kernel upgrades
@@ -212,7 +240,7 @@ nvidia/580.196.11, 7.0.0-38-generic, x86_64: installed
 ```
 
 The new kernel must have a line ending in `installed`. If it has none, do not
-reboot. Run the two install commands at the start of step 3, then build for the
+reboot. Install the headers and compiler from step 3, then build for the
 new kernel, using its version in place of `7.0.0-38-generic`:
 
 ```bash
@@ -231,7 +259,7 @@ When the kernel's headers are missing, DKMS says so:
 Error! Your kernel headers for kernel 7.0.0-38-generic cannot be found at /lib/modules/7.0.0-38-generic/build or /lib/modules/7.0.0-38-generic/source.
 ```
 
-Otherwise check the build log. If you reconnected, set the variables from step 2 again.
+Otherwise check the build log. If you reconnected, set the variables from step 3 again.
 
 ```bash
 grep -m5 error /var/lib/dkms/nvidia/$DRIVER_VERSION/build/make.log
@@ -241,10 +269,7 @@ grep -m5 error /var/lib/dkms/nvidia/$DRIVER_VERSION/build/make.log
 cc: error: unrecognized command-line option '-ftrivial-auto-var-init=zero'
 ```
 
-That line means the kernel's compiler is missing. For either cause, run the two
-install commands at the start of step 3. Once they install what was missing,
-apt finishes the interrupted driver install and builds the module. Then repeat
-the `modinfo` check at the start of step 5.
+That line means the kernel’s compiler is missing. Install the headers and compiler from step 3 so APT can finish the build. Repeat the `modinfo` check in step 5.
 
 ### If nvidia-smi fails after the reboot
 
