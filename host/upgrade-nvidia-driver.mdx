@@ -1,9 +1,9 @@
 ---
 title: "Upgrade the NVIDIA Driver"
-description: "Patch your NVIDIA driver with APT or change how you install it. Check every GPU before relisting."
+description: "Upgrade your NVIDIA driver with APT and check every GPU before relisting."
 ---
 
-For routine patches on Ubuntu, use **`apt upgrade`** during scheduled maintenance. This covers both Ubuntu’s precompiled modules and APT packages that build the driver with DKMS. Change branches only when the table recommends it.
+If you installed your driver from Ubuntu’s repositories, use **`apt upgrade`** during scheduled maintenance. Let Ubuntu handle patches and [branch transitions](https://ubuntu.com/os/docs/latest/how-to/graphical-interface/gpu-drivers/install-nvidia-drivers/#transitional-packages-to-new-driver-branches) for both precompiled and DKMS modules.
 
 ## Upgrade instructions
 
@@ -30,10 +30,10 @@ Find your installed branch below. Use **Data center** for Tesla, A100, H100 and 
 | R620 | Patch R620 LTS | `620.70.10` | `620.73.04` |
 | Other or unknown | Contact Support | — | — |
 
-*The table shows Vast’s recommended baselines. Newer releases may be available.*
+Each version is Vast’s security minimum for the branch in **Recommended action**. If Ubuntu doesn’t offer a compatible upgrade, use the table to choose a branch. Specific requirements in a Vast security notice or the hardware checks below take precedence.
 
 <Check>
-  **Already at or above the baseline on the recommended branch?** You can stop here. Check periodically for patches and never downgrade to match the table.
+  **Already at or above the minimum for your branch?** Keep checking for updates. Never downgrade to match the table.
 </Check>
 
 Confirm on [NVIDIA’s driver downloads page](https://www.nvidia.com/en-us/drivers/) that the driver supports **every GPU** on the host. R580 requires Maxwell or newer. R595 and R620 require Turing or newer. Check kernel and workload compatibility too.
@@ -66,8 +66,8 @@ Choose a path now. Complete [step 3](#3-schedule-maintenance) before installing 
 
 | Your situation | Start here |
 | --- | --- |
-| The table says **Patch** and APT manages your driver | [A. Patch with APT](#a-patch-with-apt) |
-| You’re installing or changing branches and want Ubuntu’s precompiled modules | [B. Install Ubuntu packages](#b-install-ubuntu-packages) |
+| APT manages your driver, including when Ubuntu offers a new branch | [A. Upgrade with APT](#a-upgrade-with-apt) |
+| You’re installing Ubuntu’s precompiled modules or selecting their branch manually | [B. Install Ubuntu packages](#b-install-ubuntu-packages) |
 | You want to install or switch to NVIDIA’s APT repository and build the module locally | [C. Install with DKMS](#c-install-with-dkms) |
 | You installed the driver with NVIDIA’s standalone `.run` file | [D. Update or migrate a standalone installation](#d-update-or-migrate-a-standalone-installation) |
 
@@ -98,9 +98,9 @@ When the window starts, [unlist the machine](/host/cli/unlist-machine) to preven
 
 Follow **one** option, then go to [step 5](#5-verify-the-module-before-rebooting).
 
-#### A. Patch with APT
+#### A. Upgrade with APT
 
-Use this for routine R580, R595 and R620 patches, including drivers installed through Option C. Keep your existing repository, driver branch and module type.
+Keep your existing repository. Ubuntu can move you to a supported branch when the old one retires. If you used [Option C](#c-install-with-dkms), NVIDIA’s branch pin limits upgrades to patches on that branch.
 
 Refresh the package list and preview the upgrade. The simulation does not install anything.
 
@@ -109,10 +109,10 @@ sudo apt update &&
 sudo apt -s -V upgrade
 ```
 
-Check the NVIDIA packages in the preview. For example, an R595 host running `595.91.07` needs `595.112.13` or a newer R595 patch. Record the version APT offers. You’ll check it before and after rebooting.
+In the step 1 table, find the **Patch** row for the branch APT offers. For example, if Ubuntu moves R535 to R580, check the R580 minimum. Record the proposed version for the checks before and after rebooting.
 
-- **Continue** if APT offers a compatible patch at or above the baseline for every GPU. Review the other updates too. The full upgrade can restart services.
-- **Stop** if the package refresh fails or the driver is missing, kept back or below the baseline. See [APT troubleshooting](#if-apt-does-not-offer-the-patch). Also stop if the plan changes branches, switches driver families, downgrades or removes anything.
+- **Continue** if the proposed driver meets the minimum for every GPU and satisfies the hardware requirements and any Vast security notice. Review the other updates too. They can restart services.
+- **Stop** if the refresh fails, the driver is missing or kept back, there’s no matching **Patch** row, or you can’t confirm those requirements. Also stop for unexpected changes to the repository or module type, downgrades or removals. See [APT troubleshooting](#if-apt-does-not-offer-the-upgrade).
 
 During maintenance, review the plan again before confirming.
 
@@ -153,7 +153,7 @@ If you use NVSwitch, install the [required fabric packages](https://docs.nvidia.
 
 #### C. Install with DKMS
 
-Use this path to install a driver from NVIDIA’s APT repository and build its kernel module locally. For future patches on the same branch, use [Option A](#a-patch-with-apt).
+Use this path to install a driver from NVIDIA’s APT repository and build its kernel module locally. For future patches on the same branch, use [Option A](#a-upgrade-with-apt).
 
 For **R620**, follow [NVIDIA’s Ubuntu instructions](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/ubuntu.html) with the R620 branch pin and the NVSwitch requirements in step 1. Continue to [step 5](#5-verify-the-module-before-rebooting).
 
@@ -219,12 +219,12 @@ else
 fi
 ```
 
-**Stop** if the pin has no candidate, the driver list lacks a compatible release on your branch at or above the baseline, or the package lists failed to refresh. Check [existing holds and pins](#if-apt-does-not-offer-the-patch) before continuing. If you find driver holds or an exact pin, contact Support before removing packages.
+**Stop** if the pin has no candidate, the driver list lacks a compatible release on your branch at or above the baseline, or the package lists failed to refresh. Check [existing holds and pins](#if-apt-does-not-offer-the-upgrade) before continuing. If you find driver holds or an exact pin, contact Support before removing packages.
 
 **Replace the driver only when changing installations**
 
 <Warning>
-  The next commands remove your current driver. Skip this removal for a fresh installation. If you’re applying a patch, return to [Option A](#a-patch-with-apt). Have a recovery console and the previous installer or packages available before proceeding.
+  The next commands remove your current driver. Skip this removal for a fresh installation. If you’re applying a patch, return to [Option A](#a-upgrade-with-apt). Have a recovery console and the previous installer or packages available before proceeding.
 </Warning>
 
 Confirm the machine is unlisted and the maintenance window is active. Stop all GPU clients. Only run the following command if you’re migrating from a standalone `.run` installation.
@@ -366,7 +366,7 @@ sudo dkms autoinstall -k 7.0.0-38-generic
 
 ## Recovery
 
-### If APT does not offer the patch
+### If APT does not offer the upgrade
 
 ```bash
 apt-mark showhold
@@ -375,7 +375,7 @@ dpkg -l 'nvidia-driver-pinning-*'
 
 A hold can keep packages back. A pin such as `nvidia-driver-pinning-580.178.04` limits APT to one release. A branch pin such as `nvidia-driver-pinning-580` allows later R580 patches, but cannot override a hold.
 
-Vast may reapply driver holds hourly. **Leave unrelated holds in place.** If a hold or exact pin blocks the update, or your repository doesn’t have the patch, send your machine ID, the step 1 output, the NVIDIA lines from the preview and the results above to [Support Chat](https://cloud.vast.ai). Keep the existing installation until you’ve confirmed the upgrade path.
+`apt upgrade` can skip a branch transition that requires removing packages. **Leave unrelated holds in place.** If APT can’t offer a compatible upgrade, send your machine ID, the step 1 output, the NVIDIA lines from the preview and the results above to [Support Chat](https://cloud.vast.ai). Keep the existing installation until you’ve confirmed the upgrade path.
 
 ### If the DKMS build fails
 
