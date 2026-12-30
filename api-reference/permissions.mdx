@@ -152,11 +152,11 @@ To grant one method, put the method name between the route and its constraints. 
 
 It refuses `{"state": "running"}`, a request with no `state`, a request that sets a `label`, every other instance, and `DELETE`.
 
-A route node holds either constraints or method names, not both. The API refuses `{"constraints": {...}, "PUT": {}}`; put the constraints under the method instead.
+A route node holds either constraints or method names, not both. The API refuses `{"constraints": {...}, "PUT": {}}`; put the constraints under the method instead. Constraints always sit inside a `"constraints"` object: a route written as `{"id": {"eq": 1227}}` without it is accepted, but admits nothing.
 
 ### How Constraints Are Checked
 
-- A constraint names a request parameter. The path, the query string and the JSON body are merged into one set of parameters before the check, so `id` is the `{id}` in the path and `state` is the `state` in the body.
+- A constraint names a request parameter. The path, the query string and the JSON body are merged into one set of parameters before the check, so `id` is the `{id}` in the path and `state` is the `state` in the body. If a name appears in more than one place, the JSON body wins over the query string, which wins over the path; the endpoint then acts on the same merged value.
 - Every constraint on a node must hold.
 - A request to a route the key doesn't grant is refused, apart from the routes [every key gets](#what-every-key-can-do).
 
@@ -166,15 +166,17 @@ A route node holds either constraints or method names, not both. The API refuses
 | `neq` | doesn't equal the value |
 | `gt`, `gte` | is greater than (or equal to) the value |
 | `lt`, `lte` | is less than (or equal to) the value |
-| `in` | is one of the values in a list |
-| `notin` | is none of the values in a list |
+| `in` | is one of the values in a list, compared exactly as sent |
+| `notin` | is none of the values in a list, compared exactly as sent |
 
-When the parameter is missing from the request, `eq` and `neq` compare it as `null`: `{"eq": null}` requires the parameter to be absent, and `neq` holds when it is absent. Every other operator fails when the parameter is missing.
+`eq`, `neq` and the comparisons convert the parameter to the type of the value before comparing. `in` and `notin` don't: a path parameter arrives as text, so `"1227"` is not in `[1227]`, and `{"id": {"notin": [1227]}}` does not keep a key away from instance 1227. Use `eq`, `neq` or a range for IDs.
+
+When the parameter is missing from the request, `eq` and `neq` compare it as `null`: `{"eq": null}` requires the parameter to be absent (or `null`), and `neq` holds when it is absent. Every other operator fails when the parameter is missing.
 
 Constraints test only the parameters they name. A request can carry other parameters; the endpoint decides what to do with them. For example, `PUT /api/v0/instances/{id}/` reads only `state` and `label` and ignores the rest.
 
 <Note>
-The web console can create a key with whole categories. Keys with constraints need the CLI ([`vastai create api-key`](/cli/reference/create-api-key)), the SDK or the API ([Create API Key](/api-reference/accounts/create-api-key)).
+The console's Standard tab picks whole categories. For routes, methods and constraints, use its Advanced tab (raw JSON), the CLI ([`vastai create api-key`](/cli/reference/create-api-key)), the SDK or the API ([Create API Key](/api-reference/accounts/create-api-key)).
 </Note>
 
 You can also use **wildcards** in `params` to represent placeholder values, useful when generating many keys that perform similar operations.
@@ -187,9 +189,8 @@ Every key also gets these routes, whatever its permission file says. A permissio
 |-------|---------|----------------|
 | `/api/v0/instances/`, `/api/v1/instances/` | GET | List all your instances, with their connection details, Jupyter tokens and environment variables |
 | `/api/v0/instances/count/` | GET | Count your instances |
-| `/api/v0/ssh/` | all | List, add and remove your account's SSH keys |
+| `/api/v0/ssh/` | GET, POST | List your account's SSH keys and add new ones |
 | `/api/v0/team/` | POST | Create a team |
-| `/api/v0/copies/{cp_id}/` | GET, DELETE | See and cancel a file copy |
 | `/api/v0/users/current/`, `/api/v0/users/root/` | GET | Read your account details |
 | `/api/v0/auth/apikeys/` | GET | List your API keys |
 | `/api/v0/auth/sessions/` | GET | List your sessions |
@@ -201,9 +202,9 @@ Every key also gets these routes, whatever its permission file says. A permissio
 
 ## Test a Key Safely
 
-There is no dry run. The key creation response shows the permissions that were stored, so check them there. A request the key doesn't allow is refused before anything runs, with `401` and a message that starts with `Authorization Error`. A request the key allows really runs.
+There is no dry run. The key creation response shows the permissions that were stored, so check them there: if the key you create it with is itself limited to specific routes in a category, the new key's entries for those routes are replaced by that key's own. A request the key doesn't allow is refused before anything runs, with `401` and a message that starts with `Authorization Error`. A request the key allows really runs.
 
-To test which requests a key admits without touching a real instance, create a practice key from the same file with an instance ID that doesn't exist, and send your requests to that ID. Any answer other than the `401` means the key admitted the request; the endpoint then fails harmlessly, for example with `404 Instance ... not found`. Delete the practice key when you're done.
+To test which requests a key admits without touching a real instance, create a practice key from the same file with an instance ID that isn't one of yours, and send your requests to that ID. A `401` whose message starts with `Authorization Error` means refused. An error from the endpoint after the check, such as `404 Instance ... not found`, means admitted; endpoints act only on your own instances, so nothing changes. A `400` about the request's format or a `429` comes before the check and tells you nothing about the key. Only requests naming that ID are harmless: any other route the file grants really runs. Delete the practice key when you're done.
 
 ## Endpoint Reference by Category
 
