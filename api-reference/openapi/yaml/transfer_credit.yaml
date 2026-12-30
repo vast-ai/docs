@@ -15,7 +15,15 @@ paths:
 
         The recipient can be specified by either email address or user ID.
 
-        CLI Usage: `vastai transfer credit <recipient_email> <amount>`
+        A parent account can also move unused credit back from one of its sub-accounts: set `sender` to the
+        sub-account's id and `recipient` to yourself. Use `GET /api/v0/subaccounts/` to see each sub-account's
+        remaining `credit`.
+
+        Set `idempotency_key` to make a retry safe: a retry with the same key and the same arguments returns the
+        first response and moves no credit. Keys are kept for 7 days.
+
+        CLI Usage: `vastai transfer credit <recipient_email> <amount>`, or
+        `vastai transfer credit --from <subaccount_id> --recipient me --amount <amount> --idempotency-key <key>`
       security:
       - ApiKeyAuth: []
       parameters:
@@ -49,6 +57,20 @@ paths:
                   type: string
                   description: Client identifier (usually "me")
                   example: me
+                sender:
+                  type: string
+                  description: 'Optional. Absent or "me": you send. The numeric id of one of your sub-accounts:
+                    credit moves from it to you (the recipient must be you).'
+                  example: me
+                idempotency_key:
+                  type: string
+                  description: Optional, 1 to 128 characters of A-Z, a-z, 0-9, ".", "_", ":" and "-". A retry with
+                    the same key and arguments returns the first response and moves no credit; the same key with
+                    other arguments is a 409.
+                  minLength: 1
+                  maxLength: 128
+                  pattern: ^[A-Za-z0-9._:-]+$
+                  example: payroll-2026-11-27-researcher-7
                 apikey_id:
                   type: string
                   description: Optional API key identifier for audit logging
@@ -89,6 +111,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Forbidden, when `sender` is set: `not_your_subaccount`, sender is not one of your
+            sub-accounts; `sender_frozen`, the sub-account cannot transfer credit; `no_overrides`, a key acting as
+            another account'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: string
+                    enum:
+                    - not_your_subaccount
+                    - sender_frozen
+                    - no_overrides
+                  msg:
+                    type: string
+                    example: sender must be one of your sub-accounts
+        '409':
+          description: 'Conflict: `idempotency_key_reused`, the key was already used with different arguments;
+            `idempotency_key_busy`, the first request with this key is still running, so retry'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: string
+                    enum:
+                    - idempotency_key_reused
+                    - idempotency_key_busy
+                  msg:
+                    type: string
+                    example: Retry the request.
         '429':
           description: Too Many Requests
           content:
@@ -140,3 +202,8 @@ x-cli-commands:
   endpoint: /api/v0/commands/transfer_credit/
   method: PUT
   example: vast.py transfer credit user@example.com 100.00
+- name: transfer credit (pull back from a sub-account)
+  description: Move unused credit from one of your sub-accounts back to you
+  endpoint: /api/v0/commands/transfer_credit/
+  method: PUT
+  example: vastai transfer credit --from 123456 --recipient me --amount 25.50 --idempotency-key reclaim-123456-2026-12

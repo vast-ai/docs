@@ -21,7 +21,7 @@ Permissions are organized into categories. When you create a scoped API key, you
 | `billing_write` | Transferring credit |
 | `machine_read` | Viewing machines and reports (hosts) |
 | `machine_write` | Managing machines, maintenance, listing/unlisting (hosts) |
-| `misc` | Search offers, benchmarks, network volumes, serverless endpoints |
+| `misc` | Search offers, benchmarks, serverless endpoints |
 | `team_read` | Viewing team members and roles |
 | `team_write` | Inviting/removing team members, managing roles |
 
@@ -111,13 +111,100 @@ Constraints narrow a permission category to specific parameter values. This lets
 }
 ```
 
-Supported constraint operators: `eq`, `lte`, `gte`.
+### Constrain One Method
+
+A route can take more than one method. `api.instance` (`/api/v0/instances/{id}/`) takes `GET` in `instance_read`, and `PUT` (start, stop, label) and `DELETE` (destroy) in `instance_write`. Constraints placed directly on a route apply to every method the category grants on that route. This key looks like "stop instance 1227", but it can also destroy it, by sending `state=stopped` with a `DELETE`:
+
+```json
+{
+    "api": {
+        "instance_write": {
+            "api.instance": {
+                "constraints": {
+                    "id": { "eq": 1227 },
+                    "state": { "eq": "stopped" }
+                }
+            }
+        }
+    }
+}
+```
+
+To grant one method, put the method name between the route and its constraints. This key can only stop instance 1227:
+
+```json
+{
+    "api": {
+        "instance_write": {
+            "api.instance": {
+                "PUT": {
+                    "constraints": {
+                        "id": { "eq": 1227 },
+                        "state": { "eq": "stopped" },
+                        "label": { "eq": null }
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+It refuses `{"state": "running"}`, a request with no `state`, a request that sets a `label`, every other instance, and `DELETE`.
+
+A route node holds either constraints or method names, not both. The API refuses `{"constraints": {...}, "PUT": {}}`; put the constraints under the method instead. Constraints always sit inside a `"constraints"` object: a route written as `{"id": {"eq": 1227}}` without it is accepted, but admits nothing.
+
+### How Constraints Are Checked
+
+- A constraint names a request parameter. The path, the query string and the JSON body are merged into one set of parameters before the check, so `id` is the `{id}` in the path and `state` is the `state` in the body. If a name appears in more than one place, the JSON body wins over the query string, which wins over the path; the endpoint then acts on the same merged value.
+- Every constraint on a node must hold.
+- A request to a route the key doesn't grant is refused, apart from the routes [every key gets](#what-every-key-can-do).
+
+| Operator | Holds when the parameter |
+|----------|--------------------------|
+| `eq` | equals the value |
+| `neq` | doesn't equal the value |
+| `gt`, `gte` | is greater than (or equal to) the value |
+| `lt`, `lte` | is less than (or equal to) the value |
+| `in` | is one of the values in a list, compared exactly as sent |
+| `notin` | is none of the values in a list, compared exactly as sent |
+
+`eq`, `neq` and the comparisons convert the parameter to the type of the value before comparing. `in` and `notin` don't: a path parameter arrives as text, so `"1227"` is not in `[1227]`, and `{"id": {"notin": [1227]}}` does not keep a key away from instance 1227. Use `eq`, `neq` or a range for IDs.
+
+When the parameter is missing from the request, `eq` and `neq` compare it as `null`: `{"eq": null}` requires the parameter to be absent (or `null`), and `neq` holds when it is absent. Every other operator fails when the parameter is missing.
+
+Constraints test only the parameters they name. A request can carry other parameters; the endpoint decides what to do with them. For example, `PUT /api/v0/instances/{id}/` reads only `state` and `label` and ignores the rest.
 
 <Note>
-API keys using constraints must be created via the CLI ([`vastai create api-key`](/cli/reference/create-api-key)) or the API ([Create API Key](/api-reference/accounts/create-api-key)).
+The console's Standard tab picks whole categories. For routes, methods and constraints, use its Advanced tab (raw JSON), the CLI ([`vastai create api-key`](/cli/reference/create-api-key)), the SDK or the API ([Create API Key](/api-reference/accounts/create-api-key)).
 </Note>
 
 You can also use **wildcards** in `params` to represent placeholder values, useful when generating many keys that perform similar operations.
+
+## What Every Key Can Do
+
+Every key also gets these routes, whatever its permission file says. A permission file can't remove them. Keep this in mind when you give a key to a service: a key with only `instance_read`, or one that can only stop one instance, can still do all of this.
+
+| Route | Methods | What it allows |
+|-------|---------|----------------|
+| `/api/v0/instances/`, `/api/v1/instances/` | GET | List all your instances, with their connection details, Jupyter tokens and environment variables |
+| `/api/v0/instances/count/` | GET | Count your instances |
+| `/api/v0/ssh/` | GET, POST | List your account's SSH keys and add new ones |
+| `/api/v0/team/` | POST | Create a team |
+| `/api/v0/users/current/`, `/api/v0/users/root/` | GET | Read your account details |
+| `/api/v0/auth/apikeys/` | GET | List your API keys |
+| `/api/v0/auth/sessions/` | GET | List your sessions |
+| `/api/v0/users/save-context/` | PUT | Switch a console session to a team; the endpoint refuses API keys |
+| `/api/v0/users/{target_user_id}/verify-email/` | POST | Resend the verification email |
+| `/api/v0/template/`, `/api/v0/template/params`, `/api/v1/template/` | GET | Read templates |
+| `/api/v0/users/crisp-identity/` | GET | Support chat identity |
+| `/api/v1/hubspot/newsletters/` | GET | Newsletter preferences |
+
+## Test a Key Safely
+
+There is no dry run. The key creation response shows the permissions that were stored, so check them there: if the key you create it with lists specific routes in a category, the new key gets that key's whole entry for the category, and your file's narrowing in that category is ignored. Create scoped keys from a full-access key. A request the key doesn't allow is refused before anything runs, with `401` and a message that starts with `Authorization Error`. A request the key allows really runs.
+
+To test which requests a key admits without touching a real instance, create a practice key from the same file with an instance ID that isn't one of yours, and send your requests to that ID. A `401` whose message starts with `Authorization Error` means refused. Anything else means admitted, such as `404 Instance ... not found`, `400 invalid instance_id` or an empty `200`; endpoints act only on your own instances, so nothing changes. The exceptions are a `429` and a `400` that names a malformed field: those come before the check and tell you nothing about the key. Only requests naming that ID are harmless: any other route the file grants really runs. Delete the practice key when you're done.
 
 ## Endpoint Reference by Category
 

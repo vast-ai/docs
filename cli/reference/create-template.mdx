@@ -14,7 +14,7 @@ vastai create template
 ## Options
 
 <ParamField path="--name" type="string">
-  name of the template
+  name of the template (required)
 </ParamField>
 
 <ParamField path="--image" type="string">
@@ -22,7 +22,7 @@ vastai create template
 </ParamField>
 
 <ParamField path="--image_tag" type="string">
-  docker image tag (can also be appended to end of image_path)
+  docker image tag (can also be appended to the end of the image name)
 </ParamField>
 
 <ParamField path="--href" type="string">
@@ -34,7 +34,7 @@ vastai create template
 </ParamField>
 
 <ParamField path="--login" type="string">
-  docker login arguments for private repo authentication, surround with ''
+  registry credentials, as '-u USER -p PASSWORD [REGISTRY]'. REGISTRY defaults to docker.io
 </ParamField>
 
 <ParamField path="--env" type="string">
@@ -54,7 +54,7 @@ vastai create template
 </ParamField>
 
 <ParamField path="--jupyter-dir" type="string">
-  For runtype 'jupyter', directory in instance to use to launch jupyter. Defaults to image's working directory
+  For runtype 'jupyter', directory in instance to use to launch jupyter. Defaults to the image's working directory
 </ParamField>
 
 <ParamField path="--jupyter-lab" type="boolean">
@@ -73,7 +73,7 @@ vastai create template
   Disable default search param query args (alias: `--no-default`)
 </ParamField>
 
-<ParamField path="--disk_space" type="string">
+<ParamField path="--disk_space" type="number">
   disk storage space, in GB
 </ParamField>
 
@@ -100,11 +100,17 @@ Create a template that can be used to create instances with
 ## Examples
 
 ```bash
-vastai create template --name "tgi-llama2-7B-quantized" --image "ghcr.io/huggingface/text-generation-inference:1.0.3"
-                            --env "-p 3000:3000 -e MODEL_ARGS='--model-id TheBloke/Llama-2-7B-chat-GPTQ --quantize gptq'"
-                            --onstart-cmd 'wget -O - https://raw.githubusercontent.com/vast-ai/vast-pyworker/main/scripts/launch_tgi.sh | bash'
-                            --search_params "gpu_ram>=23 num_gpus=1 gpu_name=RTX_3090 inet_down>128 direct_port_count>3 disk_space>=192 driver_version>=535086005 rented=False"
-                            --disk_space 8.0 --ssh --direct
+vastai create template --name "tgi-llama2-7B-quantized" \
+  --image "ghcr.io/huggingface/text-generation-inference:1.0.3" \
+  --env "-p 3000:3000 -e MODEL_ARGS='--model-id TheBloke/Llama-2-7B-chat-GPTQ --quantize gptq'" \
+  --onstart-cmd 'wget -O - https://raw.githubusercontent.com/vast-ai/vast-pyworker/main/scripts/launch_tgi.sh | bash' \
+  --search_params "gpu_ram>=23 num_gpus=1 gpu_name=RTX_3090 inet_down>128 direct_port_count>3 disk_space>=192 driver_version>=535086005 rented=False" \
+  --disk_space 8.0 --ssh --direct
+
+vastai create template --name "private-trainer" \
+  --image "ghcr.io/acme/trainer" --image_tag "v1.4" \
+  --login '-u acme-ci -p ghp_YOUR_TOKEN ghcr.io' \
+  --disk_space 64.0 --ssh --direct
 ```
 
 ## Global Options
