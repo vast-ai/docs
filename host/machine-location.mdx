@@ -11,8 +11,8 @@ You can set the location yourself. The value you set is shown to renters, used b
 filters in search, and kept until you clear it: the automatic lookup no longer changes it.
 
 <Note>
-Setting the location is currently done from the [CLI](/cli/reference/set-machine-override)
-or the [API](/api-reference/machines/set-machine-override). Set the place where the machine
+Setting the location is currently done through the [API](/api-reference/machines/set-machine-override),
+with your API key; CLI commands for it are coming. Set the place where the machine
 physically is: an incorrect location may be corrected by Vast support, and a location set
 by support can't be changed from your account.
 </Note>
@@ -22,7 +22,8 @@ by support can't be changed from your account.
 ## Set the location
 
 The location is written as `"Region, CC"` for machines in the United States, China, Canada
-and Russia, and as `"Country, CC"` everywhere else, where `CC` is the two-letter country code:
+and Russia, and as `"Country, CC"` everywhere else, where `CC` is the two-letter country code. For the United States, China,
+Canada and Russia, use a region that search already lists, in the same spelling:
 
 | Machine in | Value |
 | --- | --- |
@@ -33,32 +34,33 @@ and Russia, and as `"Country, CC"` everywhere else, where `CC` is the two-letter
 Set it on one or more machines:
 
 ```bash
-vastai set machine-override geolocation "Guangdong, CN" --ids 12345,12346
+curl -X POST https://console.vast.ai/api/v0/machines/overrides/set/ \
+  -H "Authorization: Bearer $VAST_API_KEY" -H "Content-Type: application/json" \
+  -d '{"field": "geolocation", "value": "Guangdong, CN", "machine_ids": [12345, 12346]}'
 ```
 
-Leave out `--ids` to set it on all of your machines:
-
-```bash
-vastai set machine-override geolocation "Guangdong, CN"
-```
+Leave out `machine_ids` to set it on all of your machines.
 
 The new location appears on your machines and their offers right away.
 
 ## Go back to automatic detection
 
-Clearing the value restores the location detected from the machine's IP address:
+Clearing the value returns the machine to the location detected from its IP address. When a recent lookup of
+that address is on hand it is restored at once; otherwise the location is empty until the next hourly lookup
+fills it in.
 
 ```bash
-vastai clear machine-override geolocation --ids 12345
+curl -X POST https://console.vast.ai/api/v0/machines/overrides/clear/ \
+  -H "Authorization: Bearer $VAST_API_KEY" -H "Content-Type: application/json" \
+  -d '{"field": "geolocation", "machine_ids": [12345]}'
 ```
 
 ## If the location can't be changed
 
-If the command reports that a machine has a value set by Vast support, the location was
+If the response reports that a machine has a value set by Vast support, the location was
 corrected by support and can't be changed from your account. Contact support if it is wrong.
 
 ## Related
 
-- [`vastai set machine-override`](/cli/reference/set-machine-override) and
-  [`vastai clear machine-override`](/cli/reference/clear-machine-override)
-- [Set machine override](/api-reference/machines/set-machine-override) in the API reference
+- [Set machine override](/api-reference/machines/set-machine-override) and
+  [Clear machine override](/api-reference/machines/clear-machine-override) in the API reference
