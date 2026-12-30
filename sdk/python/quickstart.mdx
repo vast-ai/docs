@@ -81,7 +81,20 @@ Note the `id` of the offer you want, you'll use it in the next step. If no offer
 Use `help(vast.search_offers)` for the full list of filter fields and options, or see the [search_offers reference](/sdk/python/reference/search-offers).
 </Tip>
 
-## 5. Create an Instance
+## 5. Register Your SSH Key
+
+**Do this before creating an instance.** The SSH keys on your account are added to an instance when it is created. You only need to do this once per key.
+
+```python
+from pathlib import Path
+
+public_key = Path("~/.ssh/id_ed25519.pub").expanduser().read_text().strip()
+vast.create_ssh_key(ssh_key=public_key)
+```
+
+Pass the **contents** of the public key, not the file name.
+
+## 6. Create an Instance
 
 Rent the machine using `create_instance` with the offer ID from step 4:
 
@@ -93,6 +106,7 @@ result = vast.create_instance(
     onstart_cmd="echo hello && nvidia-smi",
     ssh=True,
     direct=True,
+    cancel_unavail=True,
 )
 print(result)
 ```
@@ -103,6 +117,7 @@ print(result)
 | `disk` | Disk storage in GB |
 | `onstart_cmd` | Command to run when the instance boots |
 | `ssh=True, direct=True` | Direct SSH access (lower latency than proxy SSH) |
+| `cancel_unavail=True` | Raise an error if the machine is no longer available, instead of creating a stopped instance |
 
 The output includes the new instance ID:
 
@@ -112,11 +127,15 @@ The output includes the new instance ID:
 
 Save the `new_contract` value, this is your instance ID.
 
+<Warning>
+Keep `cancel_unavail=True` on on-demand rentals. Without it, if the machine is no longer available the call can still create a **stopped** instance that bills for storage, and return `"success": False` with a `new_contract` ID. If you see that, destroy the instance before trying another offer.
+</Warning>
+
 <Note>
 Storage charges begin at creation. GPU charges begin when the instance reaches the `running` state.
 </Note>
 
-## 6. Wait Until Ready
+## 7. Wait Until Ready
 
 The instance needs time to pull the Docker image and boot. Check the status:
 
@@ -147,7 +166,7 @@ Boot time is typically 1-5 minutes depending on the Docker image size.
 Always handle non-happy-path statuses in your poll loop. If `actual_status` becomes `"exited"` (container crashed), `"unknown"` (no heartbeat from host), or `"offline"` (host disconnected), it will never reach `"running"`. Without a timeout or error check, your script will loop forever while the instance continues accruing disk charges. Destroy the instance and retry with a different offer if you see these states.
 </Warning>
 
-## 7. Connect via SSH
+## 8. Connect via SSH
 
 Once the instance is running, get the SSH connection details:
 
@@ -162,33 +181,43 @@ Then connect from your terminal:
 ssh root@SSH_HOST -p SSH_PORT
 ```
 
-## 8. Copy Data
+## 9. Copy Data
 
-Use `copy` to transfer files between your local machine and the instance:
+To transfer files between your computer and the instance, use `scp` with the SSH host and port from step 8:
 
-```python
+```bash
 # Upload to instance
-vast.copy(src="local:./data/", dst=f"{instance_id}:/workspace/data/")
+scp -P SSH_PORT -r ./data root@SSH_HOST:/workspace/
 
 # Download from instance
-vast.copy(src=f"{instance_id}:/workspace/results/", dst="local:./results/")
+scp -P SSH_PORT -r root@SSH_HOST:/workspace/results ./
 ```
 
-You can also copy between instances or to/from cloud storage:
+<Warning>
+SDK `copy()` does not move files to or from your computer. With a local path it returns connection details and raises no error, but transfers nothing. Check that your files have arrived before you destroy the instance.
+</Warning>
+
+Use the SDK to copy between instances or to and from cloud storage:
 
 ```python
 # Instance to instance
 vast.copy(src=f"{instance_a}:/workspace/", dst=f"{instance_b}:/workspace/")
 
 # Cloud storage (requires a configured cloud connection)
-vast.cloud_copy(src=f"s3.CONNECTION_ID:/bucket/data/", dst=f"{instance_id}:/workspace/")
+vast.cloud_copy(
+    src="/bucket/data/",
+    dst="/workspace/",
+    instance=instance_id,
+    connection="CONNECTION_ID",  # from vast.show_connections()
+    transfer="Cloud To Instance",
+)
 ```
 
 For cloud storage syncing and instance-to-instance transfers, see the [data movement guide](/guides/instances/storage/data-movement).
 
-## 9. Clean Up
+## 10. Clean Up
 
-When you're done, destroy the instance to stop all billing.
+When you're done, destroy the instance to stop all billing. This deletes everything on it, so make sure you have copied your results off first.
 
 Alternatively, to pause an instance temporarily instead of destroying it, you can **stop** it. Stopping halts compute billing but disk storage charges continue.
 
