@@ -81,13 +81,24 @@ Once you've copied the key, choose how to authenticate based on which surface yo
 
 Default keys have full access to your account, including billing, instance creation, and key management. For automation that only needs a subset of those, create a scoped key.
 
-Scoped keys are configured at creation time in the console (step 4 above) or via the CLI:
+In the console (step 4 above), the Standard tab picks whole permission categories, and the Advanced tab takes the permissions as JSON. With the CLI, write the same JSON to a file. This one gives a key instance management, offer search and account reads, but no billing:
+
+```json
+{
+    "api": {
+        "misc": {},
+        "user_read": {},
+        "instance_read": {},
+        "instance_write": {}
+    }
+}
+```
 
 ```bash
-vastai create api-key \
-  --name "ci-deploy" \
-  --permissions '{"manage_instances": true, "manage_billing": false}'
+vastai create api-key --name "ci-deploy" --permission_file perms.json
 ```
+
+Every key also keeps a few account-level permissions that a permission file can't remove, such as listing your instances and adding SSH keys. See [what every key can do](/api-reference/permissions#what-every-key-can-do).
 
 Common scoping patterns:
 
@@ -98,7 +109,7 @@ Common scoping patterns:
 | A teammate's local development | Full access, per-user (so you can revoke independently) |
 | Production scaler / autoscaler | Instance management only, no billing |
 
-See the [permissions reference](/api-reference/permissions) for the full list of permission flags and their effects.
+See the [permissions reference](/api-reference/permissions) for the categories, constraints, and the endpoints each category controls.
 
 ## Reset a key
 
