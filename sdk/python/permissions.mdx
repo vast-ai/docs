@@ -101,11 +101,88 @@ You can combine `gte` (greater than or equal) and `lte` (less than or equal) ope
 }
 ```
 
-Available constraint operators: `eq`, `gte`, `lte`.
+### Constrain One Method
 
-<Warning>
-Keys with constraints must be created through the SDK, CLI, or API. The web console only creates full-access keys.
-</Warning>
+A route can take more than one method. `api.instance` (`/api/v0/instances/{id}/`) takes `GET` in `instance_read`, and `PUT` (start, stop, label) and `DELETE` (destroy) in `instance_write`. Constraints placed directly on a route apply to every method the category grants on that route. This key looks like "stop instance 1227", but it can also destroy it, by sending `state=stopped` with a `DELETE`:
+
+```json
+{
+    "api": {
+        "instance_write": {
+            "api.instance": {
+                "constraints": {
+                    "id": { "eq": 1227 },
+                    "state": { "eq": "stopped" }
+                }
+            }
+        }
+    }
+}
+```
+
+To grant one method, put the method name between the route and its constraints. This key can only stop instance 1227:
+
+```json
+{
+    "api": {
+        "instance_write": {
+            "api.instance": {
+                "PUT": {
+                    "constraints": {
+                        "id": { "eq": 1227 },
+                        "state": { "eq": "stopped" },
+                        "label": { "eq": null }
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+It refuses `{"state": "running"}`, a request with no `state`, a request that sets a `label`, every other instance, and `DELETE`.
+
+A route node holds either constraints or method names, not both. The API refuses `{"constraints": {...}, "PUT": {}}`; put the constraints under the method instead.
+
+### How Constraints Are Checked
+
+- A constraint names a request parameter. The path, the query string and the JSON body are merged into one set of parameters before the check, so `id` is the `{id}` in the path and `state` is the `state` in the body.
+- Every constraint on a node must hold.
+- A request to a route the key doesn't grant is refused, apart from the routes [every key gets](#what-every-key-can-do).
+
+| Operator | Holds when the parameter |
+|----------|--------------------------|
+| `eq` | equals the value |
+| `neq` | doesn't equal the value |
+| `gt`, `gte` | is greater than (or equal to) the value |
+| `lt`, `lte` | is less than (or equal to) the value |
+| `in` | is one of the values in a list |
+| `notin` | is none of the values in a list |
+
+When the parameter is missing from the request, `eq` and `neq` compare it as `null`: `{"eq": null}` requires the parameter to be absent, and `neq` holds when it is absent. Every other operator fails when the parameter is missing.
+
+Constraints test only the parameters they name. A request can carry other parameters; the endpoint decides what to do with them. For example, `PUT /api/v0/instances/{id}/` reads only `state` and `label` and ignores the rest.
+
+<Note>
+The web console can create a key with whole categories. Keys with constraints need the SDK, the CLI or the API.
+</Note>
+
+## What Every Key Can Do
+
+Every key also gets the following, whatever its permission file says, and a permission file can't remove them:
+
+- list all your instances, with their connection details, Jupyter tokens and environment variables (`GET /api/v0/instances/`)
+- list, add and remove your account's SSH keys (`/api/v0/ssh/`)
+- create a team (`POST /api/v0/team/`)
+- read your account details, API keys, sessions and templates
+
+The full list is in [Permissions (API)](/api-reference/permissions#what-every-key-can-do). Keep this in mind when you give a key to a service: a key with only `instance_read`, or one that can only stop one instance, can still do all of the above.
+
+## Test a Key Safely
+
+There is no dry run. The key creation response shows the permissions that were stored, so check them there. A request the key doesn't allow is refused before anything runs, with `401` and a message that starts with `Authorization Error`. A request the key allows really runs.
+
+To test which requests a key admits without touching a real instance, create a practice key from the same file with an instance ID that doesn't exist, and send your requests to that ID. Any answer other than the `401` means the key admitted the request; the endpoint then fails harmlessly, for example with `404 Instance ... not found`. Delete the practice key when you're done.
 
 ## Managing Team Roles
 
@@ -174,7 +251,7 @@ print(members)
 
 ### Read-Only Key
 
-A key that can view instances and account info but cannot create, modify, or destroy anything:
+A key that can view instances and account info. It can't create, change or destroy instances, or touch billing. It still has the [defaults every key gets](#what-every-key-can-do), which include adding SSH keys:
 
 ```json
 {
@@ -218,22 +295,26 @@ print(result)
 
 ### Constrained Key for a Specific Instance
 
-A key that can only manage a single instance (view, reboot, destroy) and nothing else:
+A key that can view, reboot and destroy instance 1227, and no other instance. It can't start, stop or relabel it, because it doesn't grant `PUT` on `api.instance`. It still has the [defaults every key gets](#what-every-key-can-do).
 
 ```json
 {
     "api": {
         "instance_read": {
-            "api.instance.show": {
-                "constraints": {
-                    "id": { "eq": 1227 }
+            "api.instance": {
+                "GET": {
+                    "constraints": {
+                        "id": { "eq": 1227 }
+                    }
                 }
             }
         },
         "instance_write": {
-            "api.instance.destroy": {
-                "constraints": {
-                    "id": { "eq": 1227 }
+            "api.instance": {
+                "DELETE": {
+                    "constraints": {
+                        "id": { "eq": 1227 }
+                    }
                 }
             },
             "api.instance.reboot": {
