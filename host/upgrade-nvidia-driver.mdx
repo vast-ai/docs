@@ -9,7 +9,7 @@ description: "Update your host’s NVIDIA driver with DKMS and keep it at the se
 
 ### 1. Find your target version
 
-Run this on each affected host.
+If your vendor manages the driver, follow their upgrade procedure. Otherwise, run this on each affected host.
 
 ```bash
 nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader
@@ -17,23 +17,26 @@ nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader
 
 Each row shows the GPU name, compute capability and driver version. The number before the first dot in the driver version is your branch. For example, `595.91.07` is **R595**.
 
-Find your installed branch below. Use **Data center** for Tesla, A100, H100 and other [NVIDIA data center GPUs](https://developer.nvidia.com/cuda/gpus). Use **RTX** for RTX PRO, RTX, Quadro and compatible GeForce cards.
+If the query fails, run `nvidia-smi` and look for **Driver Version** or **KMD Version**. [Look up compute capability by GPU model](https://developer.nvidia.com/cuda/gpus). If you can’t identify the driver version or all GPU models, stop before changing packages.
+
+Find your installed branch below. Use **Data center** for Tesla, A100, H100 and other NVIDIA data center GPUs. Use **RTX** for RTX PRO, RTX, Quadro and compatible GeForce cards.
 
 | Installed branch | Recommended action | Data center | RTX |
 | --- | --- | --- | --- |
 | R575 or earlier | Move to R580 LTS | `580.196.11` | `580.196.11` |
 | R580 | Patch R580 LTS | `580.196.11` | `580.196.11` |
-| R590 | Move to R620 LTS | `620.70.10` | `620.73.04` |
+| R590 | Move to R595 | `595.112.13` | `595.112.13` |
 | R595 | Patch R595 | `595.112.13` | `595.112.13` |
 | R610 | Move to R620 LTS | `620.70.10` | `620.73.04` |
 | R615 | Move to R620 LTS | `620.70.10` | `620.73.04` |
 | R620 | Patch R620 LTS | `620.70.10` | `620.73.04` |
-| Other or unknown | Contact Support | — | — |
 
-*The table shows Vast’s recommended baselines. Newer releases may be available.*
+The table shows Vast’s recommended baselines. If you received a Vast security notice, its version requirements take precedence.
+
+**Branch not listed?** Follow NVIDIA’s installation instructions for the latest compatible patch on your current branch. Don’t switch branches just to match the table.
 
 <Check>
-  **Already at or above the baseline on the recommended branch?** You can stop here. Check periodically for patches and never downgrade to match the table.
+  **Already on the recommended branch?** If you meet the baseline and any security notice requirements, you can stop here. Check periodically for patches and never downgrade to match the table.
 </Check>
 
 **Use DKMS** so the NVIDIA kernel module rebuilds after kernel updates. This helps keep GPUs available after a reboot.
@@ -57,9 +60,7 @@ Confirm on [NVIDIA’s driver downloads page](https://www.nvidia.com/en-us/drive
 </AccordionGroup>
 
 <Note>
-  Before installing R580, check your kernel with `uname -r`. If you run or plan to boot Linux 7.4, stop and ask Support about the [reported build issue](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629).
-
-  If the GPU query fails, your GPUs need different packages, your driver is vendor-managed, or a release is missing or conflicts with your notice, send your machine ID and any step 1 output to **Support Chat** in the [Vast console](https://cloud.vast.ai).
+  Before installing R580, check your kernel with `uname -r`. If you run or plan to boot Linux 7.4, [R580 may fail to build](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1629). Wait until you can confirm that your chosen release builds on that kernel.
 </Note>
 
 ### 2. Schedule maintenance
@@ -70,7 +71,7 @@ When the window starts, [unlist the machine](/host/cli/unlist-machine) to preven
 
 **Switching branches or patching R620?** Check `apt-mark showhold` during maintenance. If driver packages are held, confirm the target packages are available, then run `sudo apt-mark unhold` with only the affected driver package names.
 
-- **Installing R580 or patching R595 on Ubuntu** — Continue below.
+- **Installing or patching R580 or R595 on Ubuntu** — Continue below.
 - **Installing or patching R620** — Skip steps 3–5. Follow [NVIDIA’s Ubuntu instructions](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/ubuntu.html) and any NVSwitch requirements above. Verify the module for the boot kernel before rebooting, then run the checks in [step 6](#6-reboot-and-verify-every-gpu) before relisting.
 
 ### 3. Choose the driver and check the build tools
@@ -82,7 +83,7 @@ unset DRIVER_PACKAGE
 read -r -p "Full NVIDIA driver version from step 1: " DRIVER_VERSION
 ```
 
-Choose **one** package using the compute capability in the second column from step 1. If no single option fits every GPU, stop and contact Support.
+Choose **one** package using the compute capability of each GPU from step 1. If no single package supports every GPU, keep the current driver in place and stop here.
 
 <AccordionGroup>
   <Accordion title="Maxwell, Pascal or Volta (5.0 to below 7.5) — R580 only">
@@ -128,7 +129,7 @@ else
 fi
 ```
 
-**Stop before removing the current driver** unless the candidate matches the full version you chose. If the candidate is missing or different, contact Support.
+**Stop before removing the current driver** unless the candidate matches the full driver version you chose. If it’s missing or different, check available versions with `apt-cache madison "$DRIVER_PACKAGE"`. Choose a compatible patch on the same branch at or above the baseline, then set `DRIVER_VERSION` again and repeat the candidate check.
 
 ### 4. Replace the driver
 
