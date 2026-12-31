@@ -1,6 +1,6 @@
 ---
 title: "Upgrade the NVIDIA Driver"
-description: "Upgrade a host's NVIDIA driver with apt, or install it fresh with DKMS."
+description: "Upgrade a host's NVIDIA driver with apt, or install it fresh with DKMS, Ubuntu's prebuilt packages or NVIDIA's .run installer."
 ---
 
 ## Before you start
@@ -56,7 +56,7 @@ Security updates can proceed without ending existing rental contracts. The reboo
 ## Upgrade
 
 <Note>
-If `command -v nvidia-installer` prints a path, the driver came from NVIDIA's `.run` file and apt can't upgrade it. Use [Fresh install](#fresh-install) to replace it.
+If `command -v nvidia-installer` prints a path, the driver came from NVIDIA's `.run` file and apt can't upgrade it. Follow the [.run installer](#run-installer) steps instead.
 </Note>
 
 <Steps>
@@ -78,8 +78,10 @@ If `command -v nvidia-installer` prints a path, the driver came from NVIDIA's `.
     This keeps Docker and the NVIDIA container toolkit held:
 
     ```bash
-    sudo apt-mark unhold $(apt-mark showhold | grep -e nv -e cuda | grep -v container)
+    sudo apt-mark unhold $(apt-mark showhold | grep -E 'nvidia|cuda-drivers|nvsdm|nvlink|xnvctrl' | grep -vE 'container|docker')
     ```
+
+    `E: No packages found` means nothing was held.
 
     If the list had an `nvidia-driver-pinning-` package, also install the pin for your [target branch](#minimum-versions). It replaces the old one:
 
@@ -106,122 +108,250 @@ Continue with [Verify and reboot](#verify-and-reboot). The daemon holds the driv
 
 ## Fresh install
 
-This installs the driver from NVIDIA's apt repository. DKMS builds its kernel module on the machine, and builds it again for every new kernel.
+### Find your branch
 
-<Steps>
-  <Step title="Find your branch">
-    | GPU | Branch | Minimum version | Package |
-    | --- | --- | --- | --- |
-    | Maxwell, Pascal, Volta: GTX 750 to GTX 10 series, P100, V100 | R580 LTS | `580.196.11` | `nvidia-driver-580` |
-    | Turing to Blackwell: GTX 16 series, RTX 20 to 50 series, A100, H100, H200, B200, B300 | R580 LTS | `580.196.11` | `nvidia-open` |
-    | RTX PRO 5500 Blackwell, RTX PRO 4500 Blackwell Server Edition | R620 LTS | `620.73.04` | `nvidia-open` |
-    | Vera Rubin | R620 LTS | `620.70.10` | `nvidia-open` |
+| GPU | Branch | Minimum version | Kernel module |
+| --- | --- | --- | --- |
+| Maxwell, Pascal, Volta: GTX 750 to GTX 10 series, P100, V100 | R580 LTS | `580.196.11` | Proprietary |
+| Turing to Blackwell: GTX 16 series, RTX 20 to 50 series, A100, H100, H200, B200, B300 | R580 LTS | `580.196.11` | Open |
+| RTX PRO 5500 Blackwell, RTX PRO 4500 Blackwell Server Edition | R620 LTS | `620.73.04` | Open |
+| Vera Rubin | R620 LTS | `620.70.10` | Open |
 
-    Some later RTX 5060, RTX 5070 and B200 boards need R620 too. Check the ID in brackets:
+Some later RTX 5060, RTX 5070 and B200 boards need R620 too. Check the ID in brackets:
 
-    ```bash
-    lspci -nn -d 10de:
-    ```
+```bash
+lspci -nn -d 10de:
+```
 
-    Use R620 LTS if it shows `10de:2f06`, `10de:2c09` or `10de:2909`.
+Use R620 LTS if it shows `10de:2f06`, `10de:2c09` or `10de:2909`.
 
-    <Note>
-    Replacing a `.run` driver? Use its [target branch](#minimum-versions) if that is newer than the one in this table. Never downgrade.
-    </Note>
-  </Step>
-  <Step title="Add NVIDIA's repository">
-    On ARM64, use `sbsa` in place of `x86_64`.
+<Note>
+Replacing a `.run` driver? Use its [target branch](#minimum-versions) if that is newer than the one in this table. Never downgrade.
+</Note>
 
-    <Tabs>
-      <Tab title="Ubuntu 24.04">
+### Install the driver
+
+Use one method, and keep to it for later upgrades:
+
+| Method | Kernel module | Use it for |
+| --- | --- | --- |
+| [DKMS](#dkms) | Built on the machine, and again for every new kernel | Most hosts, including NVSwitch (HGX) |
+| [Ubuntu prebuilt](#ubuntu-prebuilt) | Built and signed by Ubuntu | Secure Boot, and RTX cards on R620 |
+| [.run installer](#run-installer) | Built on the machine by NVIDIA's installer | Replacing a `.run` driver |
+
+RTX cards on R620 need the Ubuntu method because NVIDIA's repository doesn't have `620.73.04` yet.
+
+<Tabs>
+  <Tab title="DKMS">
+    <Steps>
+      <Step title="Add NVIDIA's repository">
+        On ARM64, use `sbsa` in place of `x86_64`.
+
+        <Tabs>
+          <Tab title="Ubuntu 24.04">
+            ```bash
+            wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+            sudo dpkg -i cuda-keyring_1.1-1_all.deb
+            sudo apt update
+            ```
+          </Tab>
+          <Tab title="Ubuntu 22.04">
+            ```bash
+            wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
+            sudo dpkg -i cuda-keyring_1.1-1_all.deb
+            sudo apt update
+            ```
+          </Tab>
+        </Tabs>
+
+        If it prints an `E:` line, stop. See [Signed-By conflicts](#if-apt-get-update-reports-a-signed-by-conflict).
+      </Step>
+      <Step title="Pin the branch">
+        The pin keeps later upgrades on this branch. For another branch, change `580`:
+
         ```bash
-        wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
-        sudo dpkg -i cuda-keyring_1.1-1_all.deb
+        sudo apt install nvidia-driver-pinning-580
+        ```
+
+        Check the version you will get:
+
+        ```bash
+        apt policy nvidia-open
+        ```
+
+        For Maxwell, Pascal and Volta, check `nvidia-driver-580` instead.
+
+        If `Candidate` is below your minimum, stop and contact Support. The driver and kernel are unchanged so far.
+      </Step>
+      <Step title="Install the kernel headers and compiler">
+        <Tabs>
+          <Tab title="Ubuntu 24.04">
+            ```bash
+            sudo apt install linux-headers-$(uname -r) gcc
+            ```
+          </Tab>
+          <Tab title="Ubuntu 22.04">
+            The newer kernels on 22.04 are built with GCC 12:
+
+            ```bash
+            sudo apt install linux-headers-$(uname -r) gcc gcc-12
+            ```
+          </Tab>
+        </Tabs>
+      </Step>
+      <Step title="Remove a .run driver">
+        Skip this step if the machine has no driver.
+
+        <Warning>
+        **The GPUs are down from here until the reboot.** Start only when the maintenance window is active and the machine is unlisted.
+        </Warning>
+
+        ```bash
+        sudo nvidia-installer --uninstall
+        ```
+      </Step>
+      <Step title="Install the driver">
+        <Tabs>
+          <Tab title="Turing and newer">
+            ```bash
+            sudo apt install nvidia-open
+            ```
+          </Tab>
+          <Tab title="Maxwell, Pascal, Volta">
+            ```bash
+            sudo apt install nvidia-driver-580
+            ```
+          </Tab>
+          <Tab title="HGX A100 or H100">
+            Any NVSwitch host older than B200. On ARM64, leave out `libnvsdm`:
+
+            ```bash
+            sudo apt install nvidia-open nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex
+            ```
+          </Tab>
+          <Tab title="B200 or B300">
+            Follow [NVIDIA's NVLink 5 instructions](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html#systems-using-fourth-generation-nvswitches-or-later) for your branch. Continue once Fabric Manager and NVLSM are both installed.
+          </Tab>
+        </Tabs>
+
+        If the output contains `Error!`, see [If the DKMS build fails](#if-the-dkms-build-fails).
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Ubuntu prebuilt">
+    In this tab, change `580` for another branch. For Maxwell, Pascal and Volta, leave out `-open`.
+
+    <Steps>
+      <Step title="Check what Ubuntu offers">
+        ```bash
         sudo apt update
+        apt policy nvidia-driver-580-open
         ```
-      </Tab>
-      <Tab title="Ubuntu 22.04">
+
+        ```text nocopy
+          Candidate: 580.196.11-0ubuntu0.24.04.1
+        ```
+
+        `Candidate` must be at or above your minimum and contain `-0ubuntu`.
+
+        If it contains `-1ubuntu`, it comes from NVIDIA's repository. Remove that with `sudo apt purge cuda-keyring`, then check again.
+      </Step>
+      <Step title="Find your kernel type">
         ```bash
-        wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
-        sudo dpkg -i cuda-keyring_1.1-1_all.deb
-        sudo apt update
+        dpkg -l | grep linux-image-generic
         ```
-      </Tab>
-    </Tabs>
 
-    If it prints an `E:` line, stop. See [Signed-By conflicts](#if-apt-get-update-reports-a-signed-by-conflict).
-  </Step>
-  <Step title="Pin the branch">
-    The pin keeps later upgrades on this branch. For another branch, change `580`:
-
-    ```bash
-    sudo apt install nvidia-driver-pinning-580
-    ```
-
-    Check the version you will get:
-
-    ```bash
-    apt policy nvidia-open
-    ```
-
-    For Maxwell, Pascal and Volta, check `nvidia-driver-580` instead.
-
-    If `Candidate` is below your minimum, stop and contact Support. The driver and kernel are unchanged so far.
-  </Step>
-  <Step title="Install the kernel headers and compiler">
-    <Tabs>
-      <Tab title="Ubuntu 24.04">
-        ```bash
-        sudo apt install linux-headers-$(uname -r) gcc
+        ```text nocopy
+        ii  linux-image-generic-hwe-24.04  7.0.0-56.56~24.04.1  amd64  Generic Linux kernel image
         ```
-      </Tab>
-      <Tab title="Ubuntu 22.04">
-        The newer kernels on 22.04 are built with GCC 12:
+
+        The type is the part after `linux-image-`: `generic-hwe-24.04` here, or just `generic`. If it prints nothing, use [DKMS](#dkms).
+      </Step>
+      <Step title="Remove a .run driver">
+        Skip this step if the machine has no driver.
+
+        <Warning>
+        **The GPUs are down from here until the reboot.** Start only when the maintenance window is active and the machine is unlisted.
+        </Warning>
 
         ```bash
-        sudo apt install linux-headers-$(uname -r) gcc gcc-12
+        sudo nvidia-installer --uninstall
         ```
-      </Tab>
-    </Tabs>
-  </Step>
-  <Step title="Remove a .run driver">
-    Skip this step if the machine has no driver.
-
-    <Warning>
-    **The GPUs are down from here until the reboot.** Start only when the maintenance window is active and the machine is unlisted.
-    </Warning>
-
-    ```bash
-    sudo nvidia-installer --uninstall
-    ```
-  </Step>
-  <Step title="Install the driver">
-    <Tabs>
-      <Tab title="Turing and newer">
-        ```bash
-        sudo apt install nvidia-open
-        ```
-      </Tab>
-      <Tab title="Maxwell, Pascal, Volta">
-        ```bash
-        sudo apt install nvidia-driver-580
-        ```
-      </Tab>
-      <Tab title="HGX A100 or H100">
-        Any NVSwitch host older than B200. On ARM64, leave out `libnvsdm`:
+      </Step>
+      <Step title="Install the driver">
+        End the second package name with your kernel type:
 
         ```bash
-        sudo apt install nvidia-open nvidia-fabricmanager libnvidia-nscq libnvsdm nvidia-imex
+        sudo apt install nvidia-driver-580-open \
+          linux-modules-nvidia-580-open-generic
         ```
-      </Tab>
-      <Tab title="B200 or B300">
-        Follow [NVIDIA's NVLink 5 instructions](https://docs.nvidia.com/datacenter/tesla/fabric-manager-user-guide/index.html#systems-using-fourth-generation-nvswitches-or-later) for your branch. Continue once Fabric Manager and NVLSM are both installed.
-      </Tab>
-    </Tabs>
 
-    If the output contains `Error!`, see [If the DKMS build fails](#if-the-dkms-build-fails).
-  </Step>
-</Steps>
+        Without the second package, apt builds the module with DKMS instead.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title=".run installer">
+    In this tab, change `580.196.11` for another version. On ARM64, use `aarch64` in place of `x86_64`.
+
+    <Steps>
+      <Step title="Install the build tools">
+        <Tabs>
+          <Tab title="Ubuntu 24.04">
+            ```bash
+            sudo apt install linux-headers-$(uname -r) dkms gcc make
+            ```
+          </Tab>
+          <Tab title="Ubuntu 22.04">
+            The newer kernels on 22.04 are built with GCC 12:
+
+            ```bash
+            sudo apt install linux-headers-$(uname -r) dkms gcc gcc-12 make
+            ```
+          </Tab>
+        </Tabs>
+      </Step>
+      <Step title="Turn off Nouveau">
+        Skip this step if this prints nothing:
+
+        ```bash
+        lsmod | grep nouveau
+        ```
+
+        The installer stops while Ubuntu's built-in Nouveau driver is loaded. Turn it off, then reconnect after the reboot:
+
+        ```bash
+        printf 'blacklist nouveau\noptions nouveau modeset=0\n' | sudo tee /etc/modprobe.d/disable-nouveau.conf
+        sudo update-initramfs -u
+        sudo reboot
+        ```
+      </Step>
+      <Step title="Download the installer">
+        ```bash
+        wget https://download.nvidia.com/XFree86/Linux-x86_64/580.196.11/NVIDIA-Linux-x86_64-580.196.11.run
+        sh NVIDIA-Linux-x86_64-580.196.11.run --check
+        ```
+
+        If either command reports an error, stop. The driver is unchanged so far.
+      </Step>
+      <Step title="Run the installer">
+        <Warning>
+        **The GPUs are down from here until the reboot.** Start only when the maintenance window is active and the machine is unlisted.
+        </Warning>
+
+        It replaces an earlier `.run` driver, so don't uninstall that first. For Maxwell, Pascal and Volta, use `proprietary` in place of `open`:
+
+        ```bash
+        sudo sh NVIDIA-Linux-x86_64-580.196.11.run --silent --dkms \
+          --kernel-module-type=open --allow-installation-with-running-driver
+        ```
+
+        It prints only errors. If you see one, see [If the .run installer fails](#if-the-run-installer-fails).
+      </Step>
+    </Steps>
+
+    To upgrade later, follow this tab again with the newer version.
+  </Tab>
+</Tabs>
 
 ---
 
@@ -294,7 +424,7 @@ If it prints a line like this one, build the module for the newest kernel in `/b
 sudo dkms autoinstall -k 6.8.0-163-generic
 ```
 
-If it prints nothing or `dkms` is not found, the module comes prebuilt from Ubuntu. Follow [Upgrade](#upgrade) again, which installs the module and its kernel together.
+If it prints nothing or `dkms` is not found, the module comes prebuilt from Ubuntu. Follow [Upgrade](#upgrade) again, which installs the module and its kernel together. After a fresh install, first check that the `linux-modules-nvidia-` package ends with your kernel type.
 
 Then repeat the `modinfo` check.
 
@@ -311,7 +441,17 @@ grep -m5 error /var/lib/dkms/nvidia/*/build/make.log
 | `Your kernel headers for kernel ... cannot be found`, during the install | Missing kernel headers |
 | `cc: error: unrecognized command-line option`, in the log | Missing compiler |
 
-Both have the same fix. Install the headers and compiler as in [Fresh install](#fresh-install): apt then finishes the interrupted install and builds the module. Repeat the `modinfo` check.
+Both have the same fix. Install the headers and compiler as in [Install the driver](#install-the-driver). apt then finishes the interrupted install and builds the module. If you used the `.run` installer, run it again. Then repeat the `modinfo` check.
+
+### If the .run installer fails
+
+The reason is near the end of its log:
+
+```bash
+sudo tail -n 40 /var/log/nvidia-installer.log
+```
+
+For a failed module build, see [If the DKMS build fails](#if-the-dkms-build-fails). Do not reboot until the `modinfo` check prints your version.
 
 ### If nvidia-smi fails after the reboot
 
