@@ -140,7 +140,7 @@ A route node holds either constraints or method names, not both. The API refuses
 
 - A constraint names a request parameter. The path, the query string and the JSON body are merged into one set of parameters before the check, so `id` is the `{id}` in the path and `state` is the `state` in the body. If a name appears in more than one place, the JSON body wins over the query string, which wins over the path; the endpoint then acts on the same merged value.
 - Every constraint on a node must hold.
-- A request to a route the key doesn't grant is refused, apart from the routes [every key gets](#what-every-key-can-do).
+- A request to a route the key doesn't grant is refused. (Keys created before default routes were removed also carry those; see [Older Keys With Default Routes](#older-keys-with-default-routes).)
 
 | Operator | Holds when the parameter |
 |----------|--------------------------|
@@ -161,16 +161,11 @@ Constraints test only the parameters they name. A request can carry other parame
 The console's Standard tab picks whole categories. For routes, methods and constraints, use its Advanced tab (raw JSON), the CLI or the API.
 </Note>
 
-## What Every Key Can Do
+## Older Keys With Default Routes
 
-Every key also gets the following, whatever its permission file says, and a permission file can't remove them:
+A key created with a permission file gets only what the file grants. A key created without one copies the permissions of the key you create it with, which for your account's own key includes the account's default routes.
 
-- list all your instances, with their connection details, Jupyter tokens and environment variables (`GET /api/v0/instances/`)
-- list your account's SSH keys and add new ones (`GET` and `POST /api/v0/ssh/`)
-- create a team (`POST /api/v0/team/`)
-- read your account details, API keys, sessions and templates
-
-The full list is in [Permissions (API)](/api-reference/permissions#what-every-key-can-do). Keep this in mind when you give a key to a service: a key with only `instance_read`, or one that can only stop one instance, can still do all of the above.
+Scoped keys created before this change also got a set of default routes their file couldn't remove, among them listing all your instances (with connection details, Jupyter tokens and environment variables), adding SSH keys and creating a team. Such a key shows a `"*"` entry in its permissions. To drop those routes, create a new key from the same file and delete the old one. The full list is in [Permissions (API)](/api-reference/permissions#older-keys-with-default-routes).
 
 ## Test a Key Safely
 
@@ -232,7 +227,7 @@ vastai show members
 
 ### Read-Only Key
 
-A key that can view instances and account info. It can't create, change or destroy instances, or touch billing. It still has the [defaults every key gets](#what-every-key-can-do), which include adding SSH keys:
+A key that can view instances and account info. It can't create, change or destroy instances, or touch billing. It gets nothing else:
 
 ```json
 {
@@ -268,7 +263,7 @@ vastai create api-key --name "ci-deploy" --permission_file deploy.json
 
 ### Constrained Key for a Specific Instance
 
-A key that can view, reboot and destroy instance 1227, and no other instance. It can't start, stop or relabel it, because it doesn't grant `PUT` on `api.instance`. It still has the [defaults every key gets](#what-every-key-can-do).
+A key that can view, reboot and destroy instance 1227, and no other instance. It can't start, stop or relabel it, because it doesn't grant `PUT` on `api.instance`.
 
 ```json
 {
