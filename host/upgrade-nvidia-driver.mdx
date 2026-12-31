@@ -60,7 +60,7 @@ If `command -v nvidia-installer` prints a path, the driver came from NVIDIA's `.
 </Note>
 
 <Steps>
-  <Step title="Check for holds and pins">
+  <Step title="Check for held driver packages">
     ```bash
     apt-mark showhold
     ```
@@ -68,33 +68,31 @@ If `command -v nvidia-installer` prints a path, the driver came from NVIDIA's `.
     ```text nocopy
     docker-ce
     nvidia-container-toolkit
-    nvidia-driver-580-open
-    nvidia-driver-pinning-580.178.04
     ```
 
-    apt skips every package on this list. The Vast daemon holds the driver, so expect to see it here.
-  </Step>
-  <Step title="Release the driver">
-    This keeps Docker and the NVIDIA container toolkit held:
+    Docker and the `container` packages stay held. If any other NVIDIA package is listed, such as `nvidia-settings` or `libnvsdm`, release the driver packages:
 
     ```bash
     sudo apt-mark unhold $(apt-mark showhold | grep -E 'nvidia|cuda-drivers|nvsdm|nvlink|xnvctrl' | grep -vE 'container|docker')
     ```
-
-    `E: No packages found` means nothing was held.
-
-    If the list had an `nvidia-driver-pinning-` package, also install the pin for your [target branch](#minimum-versions). It replaces the old one:
+  </Step>
+  <Step title="Pin the target branch">
+    Change `580` if your [target branch](#minimum-versions) is different. The pin replaces any older one, which could stop the upgrade:
 
     ```bash
     sudo apt update && sudo apt install nvidia-driver-pinning-580
     ```
+
+    `E: Unable to locate package` means the driver comes from Ubuntu and needs no pin.
   </Step>
   <Step title="Upgrade">
     ```bash
     sudo apt update && sudo apt full-upgrade
     ```
 
-    This upgrades the driver, the kernel and everything else that isn't held.
+    This upgrades the driver, the kernel and everything else that isn't held. The GPUs can stop working until you reboot, so start only when the maintenance window is active.
+
+    If apt lists an `nvidia-driver-` package under `REMOVED`, answer `n` and release the driver packages first.
 
     <Warning>
     Use `full-upgrade`. Plain `apt upgrade` can install a new kernel and leave the driver behind, and the GPUs are then missing after the reboot.
@@ -102,7 +100,7 @@ If `command -v nvidia-installer` prints a path, the driver came from NVIDIA's `.
   </Step>
 </Steps>
 
-Continue with [Verify and reboot](#verify-and-reboot). The daemon holds the driver again within the hour.
+Continue with [Verify and reboot](#verify-and-reboot).
 
 ---
 
