@@ -91,7 +91,20 @@ The response contains an `offers` array. Note the `id` of the offer you want, yo
 See the [Search Offers](/api-reference/search/search-offers) reference for the full list of filter parameters and operators.
 </Tip>
 
-## 4. Create an Instance
+## 4. Register Your SSH Key
+
+**Do this before creating an instance.** The SSH keys on your account are added to an instance when it is created. You only need to do this once per key.
+
+```bash
+curl -s -H "Authorization: Bearer $VAST_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"ssh_key\": \"$(cat ~/.ssh/id_ed25519.pub)\"}" \
+  "https://console.vast.ai/api/v0/ssh/"
+```
+
+Send the **contents** of the public key, not the file name.
+
+## 5. Create an Instance
 
 Rent the machine by sending a PUT request with your Docker image and disk size. Replace `OFFER_ID` with the `id` from step 3. `disk` is in GB and specifies the size of the disk on your new instance.
 
@@ -117,9 +130,9 @@ curl -s -H "Authorization: Bearer $VAST_API_KEY" \
 
 Save the `new_contract` value, this is your instance ID. The `instance_api_key` is a restricted key injected into the container as `CONTAINER_API_KEY`, it can only start, stop, or destroy that specific instance.
 
-## 5. Wait Until Ready
+## 6. Wait Until Ready
 
-The instance needs time to pull the Docker image and boot. Poll the status endpoint until `actual_status` is `"running"`. Replace `INSTANCE_ID` with the `new_contract` value from step 4.
+The instance needs time to pull the Docker image and boot. Poll the status endpoint until `actual_status` is `"running"`. Replace `INSTANCE_ID` with the `new_contract` value from step 5.
 
 ```bash
 curl -s -H "Authorization: Bearer $VAST_API_KEY" \
@@ -154,15 +167,15 @@ Always handle non-happy-path statuses in your poll loop. If `actual_status` beco
 
 Once `actual_status` is `"running"`, you're ready to connect.
 
-## 6. Connect via SSH
+## 7. Connect via SSH
 
-Use the `ssh_host` and `ssh_port` from the status response to connect directly to your new instance:
+Use the `ssh_host` and `ssh_port` from the status response to connect to your new instance through Vast.ai's SSH proxy:
 
 ```bash
 ssh root@SSH_HOST -p SSH_PORT
 ```
 
-## 7. Clean Up
+## 8. Clean Up
 
 When you're done, destroy the instance to stop all billing.
 

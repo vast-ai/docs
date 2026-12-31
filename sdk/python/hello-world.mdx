@@ -145,6 +145,7 @@ result = vast.create_instance(
     onstart_cmd="echo hello && nvidia-smi",
     ssh=True,
     direct=True,
+    cancel_unavail=True,
 )
 result = json.loads(result)
 print(result)
@@ -158,6 +159,10 @@ print(result)
 ```
 
 Save the `new_contract` value, this is your **instance ID**.
+
+<Warning>
+Keep `cancel_unavail=True` on on-demand rentals. Without it, if the machine is no longer available the call can still create a **stopped** instance that bills for storage, and return `"success": False` with a `new_contract` ID. If you see that, destroy the instance before trying another offer.
+</Warning>
 
 | Parameter | Meaning |
 |-----------|---------|
@@ -182,6 +187,7 @@ result = vast.create_instance(
     id=offer_id,
     template_hash="YOUR_TEMPLATE_HASH",
     disk=20,
+    cancel_unavail=True,
 )
 ```
 
@@ -246,18 +252,22 @@ Replace `SSH_HOST` and `SSH_PORT` with the values printed by the polling loop ab
 
 ## 8. Copy Data
 
-The SDK provides [`copy()`](/sdk/python/reference/copy) for file transfers. Use the instance ID to reference remote paths:
+To transfer files between your computer and the instance, use `scp` with the SSH host and port from step 6:
 
-```python
+```bash
 # Upload to instance
-vast.copy(src="./data/", dst=f"{instance_id}:/workspace/data/")
+scp -P SSH_PORT -r ./data root@SSH_HOST:/workspace/
 
 # Download from instance
-vast.copy(src=f"{instance_id}:/workspace/results/", dst="./results/")
+scp -P SSH_PORT -r root@SSH_HOST:/workspace/results ./
 ```
 
+<Warning>
+SDK `copy()` does not move files to or from your computer. With a local path it returns connection details and raises no error, but transfers nothing. Check that your files have arrived before you destroy the instance.
+</Warning>
+
 <Tip>
-You can also use standard tools like `rsync` or `scp` with the SSH connection from step 6:
+You can also use `rsync` over the same SSH connection:
 
 ```bash
 rsync -avz -e "ssh -p SSH_PORT" ./data/ root@SSH_HOST:/workspace/data/

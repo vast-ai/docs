@@ -88,8 +88,12 @@ Use `vastai search offers --help` for the full list of filter fields and options
 **Do this before creating an instance.** Your SSH public key must be registered on your account, it is applied at container creation time.
 
 ```bash
-vastai create ssh-key ~/.ssh/id_ed25519.pub
+vastai create ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
 ```
+
+<Warning>
+Pass the **contents** of the public key, not the file name. A file name is accepted and saved as if it were a key, and SSH then fails.
+</Warning>
 
 If you don't have a key yet, omit the argument and the CLI will generate one:
 
@@ -104,7 +108,7 @@ Your key persists on your account, you only need to do this once per key. If you
 Rent the machine using `create instance` with the offer ID from step 4 (search):
 
 ```bash
-vastai create instance OFFER_ID --image pytorch/pytorch:2.4.0-cuda12.4-cudnn9-runtime --disk 20 --onstart-cmd "echo hello && nvidia-smi" --ssh --direct
+vastai create instance OFFER_ID --cancel-unavail --image pytorch/pytorch:2.4.0-cuda12.4-cudnn9-runtime --disk 20 --onstart-cmd "echo hello && nvidia-smi" --ssh --direct
 ```
 
 | Flag | Meaning |
@@ -113,6 +117,7 @@ vastai create instance OFFER_ID --image pytorch/pytorch:2.4.0-cuda12.4-cudnn9-ru
 | `--disk 20` | 20 GB of disk storage |
 | `--onstart-cmd` | Command to run when the instance boots |
 | `--ssh --direct` | Direct SSH access (lower latency than proxy SSH) |
+| `--cancel-unavail` | Return an error if the machine is no longer available, instead of creating a stopped instance |
 
 The output includes the new instance ID:
 
@@ -121,6 +126,10 @@ The output includes the new instance ID:
 ```
 
 Save the `new_contract` value, this is your instance ID.
+
+<Warning>
+Keep `--cancel-unavail` on on-demand rentals. Without it, if the machine is no longer available the CLI can still create a **stopped** instance that bills for storage, and return `"success": false` with a `new_contract` ID. If you see that, destroy the instance before trying another offer.
+</Warning>
 
 <Note>
 Storage charges begin at creation. GPU charges begin when the instance reaches the `running` state.
@@ -195,10 +204,16 @@ When you're done, destroy the instance to stop all billing.
 
 Alternatively, to pause an instance temporarily instead of destroying it, you can **stop** it. Stopping halts compute billing but disk storage charges continue.
 
-**Destroy** (removes everything):
+**Destroy** (removes everything). Always pass `-y` in scripts: without it, the command asks for confirmation, and with no terminal to answer it prints `Aborted.`, exits with code 0, and leaves the instance running and billing.
 
 ```bash
-vastai destroy instance INSTANCE_ID
+vastai destroy instance INSTANCE_ID -y
+```
+
+Confirm that it is gone:
+
+```bash
+vastai show instances --raw
 ```
 
 **Stop** (pauses compute, disk charges continue):

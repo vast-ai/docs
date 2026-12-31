@@ -139,10 +139,10 @@ Quote the query string to prevent shell interpretation of `>` and `<` characters
 
 ## Create an Instance from a Template
 
-Pass `--template_hash` to `create instance` to use a template as the base configuration. You don't need to specify `--image` or other fields already defined in the template:
+Pass `--template_hash` to `create instance` to use a template as the base configuration. You don't need to specify `--image` or most other fields already defined in the template, but you do need `--disk`:
 
 ```bash
-vastai create instance 12345678 --template_hash 4e17788f74f075dd9aab7d0d4427968f --disk 20
+vastai create instance 12345678 --cancel-unavail --template_hash 4e17788f74f075dd9aab7d0d4427968f --disk 20
 ```
 
 Output:
@@ -150,6 +150,10 @@ Output:
 ```json
 {"success": true, "new_contract": 7835610}
 ```
+
+<Warning>
+Always pass `--disk` when you launch from a template. The CLI sends 10 GB when you leave it out, which replaces the template's own disk size. You can't change disk size after the instance is created.
+</Warning>
 
 You can combine a template with an interruptible (spot) bid:
 
@@ -171,7 +175,7 @@ When you create an instance with both a template and additional flags, the follo
 
 ```bash
 # Use template config but swap the Docker image
-vastai create instance 12345678 \
+vastai create instance 12345678 --cancel-unavail \
   --template_hash 4e17788f74f075dd9aab7d0d4427968f \
   --image nvidia/cuda:12.1-devel-ubuntu22.04 \
   --disk 20
@@ -186,7 +190,7 @@ env: "-e MODEL_ID=deepseek-ai/DeepSeek-R1-Distill-Llama-8B -e MAX_TOKENS=4096"
 
 And you create an instance with:
 ```bash
-vastai create instance 12345678 \
+vastai create instance 12345678 --cancel-unavail \
   --template_hash 4e17788f74f075dd9aab7d0d4427968f \
   --env "-e MODEL_ID=mistralai/Mistral-7B-v0.1 -e HF_TOKEN=hf_xxx" \
   --disk 20
@@ -276,11 +280,11 @@ Deleting a template removes your relationship to it. It does not destroy the und
 
     ```bash
     # Link an existing volume
-    vastai create instance 12345678 --template_hash abc123 \
+    vastai create instance 12345678 --cancel-unavail --template_hash abc123 --disk 20 \
       --link-volume 12345 --mount-path /workspace
 
     # Create a new volume
-    vastai create instance 12345678 --template_hash abc123 \
+    vastai create instance 12345678 --cancel-unavail --template_hash abc123 --disk 20 \
       --create-volume 28908979 --volume-size 10 --mount-path /workspace
     ```
   </Accordion>
