@@ -711,6 +711,16 @@ paths:
                                 eq: stopped
                               label:
                                 eq: null
+                lifetime_sec:
+                  type: number
+                  minimum: 60
+                  maximum: 315360000
+                  description: 'Seconds until the new key expires, from 60 (one minute)
+                    to 315360000 (ten years). Omit it for a key with no expiry of
+                    its own. A key never outlives the key it is created with: when
+                    that key (or the key it came from) expires sooner, the new key
+                    expires then too.'
+                  example: 86400
                 key_params:
                   type: object
                   description: Optional wildcard parameters for advanced keys
@@ -733,6 +743,13 @@ paths:
                     type: string
                     description: The newly generated API key
                     example: vast-123456789abcdef
+                  expires_at:
+                    type:
+                    - number
+                    - 'null'
+                    description: When the key expires, in Unix seconds, or null when
+                      it never does.
+                    example: 1767225600
                   permissions:
                     anyOf:
                     - type: boolean
@@ -800,13 +817,17 @@ paths:
                   error:
                     type: string
                     enum:
-                    - invalid_permissions
-                    - missing_permissions
+                    - bad_request
                   msg:
                     type: string
-                    example: Invalid permission format
+                    description: Names the field that failed validation.
+                    example: 'lifetime_sec: Input should be greater than or equal
+                      to 60'
         '401':
-          description: Unauthorized
+          description: 'Unauthorized. `issuer_ended`: the key the request was made
+            with, or the key it was created from, has expired, so it can create no
+            key. Without an `error`: no valid key was sent, or the requested permissions
+            reach beyond the key the request was made with.'
           content:
             application/json:
               schema:
@@ -815,9 +836,14 @@ paths:
                   success:
                     type: boolean
                     example: false
+                  error:
+                    type: string
+                    enum:
+                    - issuer_ended
                   msg:
                     type: string
-                    example: Unauthorized
+                    example: You are not authorized to create an API key with these
+                      permissions.
         '429':
           description: Too Many Requests
           content:
