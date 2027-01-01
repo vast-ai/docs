@@ -1018,7 +1018,7 @@ echo "Results are in ./outputs"
 | Get SSH details | Connect tab, or `publicIp` + `portMappings` | `vastai ssh-url ID` | `v.ssh_url(id=ID)` |
 | Run a command | SSH | `ssh -p PORT root@HOST 'COMMAND'` | `subprocess.run(["ssh", "-p", PORT, f"root@{HOST}", COMMAND])` |
 | Upload or download files | `runpodctl send` / `receive` | `scp -P PORT -r SRC DST`, or `vastai copy local:./data C.ID:/workspace/data` | `subprocess.run(["scp", "-P", PORT, "-r", SRC, DST])` |
-| Use a template | `templateId` | `vastai search templates 'pytorch'`, then `--template_hash HASH` | `v.create_instance(..., template_hash=HASH)` |
+| Use a template | `templateId` | `vastai search templates 'recommended=True'`, then `--template_hash HASH` | `v.create_instance(..., template_hash=HASH)` |
 | Account and balance | GraphQL `myself` · `runpod.get_user()` | `vastai show user` | `v.show_user()` |
 | Billing history | `GET /v1/billing/pods` | `vastai show invoices-v1` | `v.show_invoices_v1()` |
 
@@ -1114,14 +1114,14 @@ If a query returns no offers, check the exact name in the GPU filter at [cloud.v
 | `costPerHr` | `dph_total` (dollars per hour) |
 | `name` | `label` |
 
-Always decide from `actual_status`. `intended_status` only says what was requested.
+Decide readiness from `actual_status`. `intended_status` only says what was requested; use it to tell a stopped instance (`stopped`) from one that failed to start (`running`), because both read `exited`.
 
 | `actual_status` | Meaning | What to do |
 |---|---|---|
 | `null`, `created`, `loading` | Starting up | Keep waiting, with a time limit |
 | `running` | Ready. GPU charges apply | Connect |
-| `stopped` | Stopped. Storage still bills | Start it or destroy it |
-| `exited`, `unknown`, `offline` | Failed. It will not reach `running` | Destroy it and try another offer |
+| `exited` | Not running. Storage still bills. A stopped instance reads `exited`, with `intended_status` `stopped` | Start it, or copy its data off and destroy it |
+| `offline`, or a new instance still not `running` at your time limit | Failed to start | Destroy it and try another offer |
 
 #### Environment Variables Inside the Instance
 
@@ -1161,7 +1161,7 @@ Follow these instructions when you migrate a project from Runpod, or when you re
 2. **Use the user's account API key and keep it secret.** The user creates a new key at [cloud.vast.ai/manage-keys](https://cloud.vast.ai/manage-keys/); Runpod keys don't work, and `CONTAINER_API_KEY` from inside an instance is not an account key. Read the key from `VAST_API_KEY` or the CLI's saved key. Never print it, log it, or write it into code or commits.
 3. **Give every run a unique label** (`--label`), record every instance ID, and report the IDs to the user.
 4. **Retry only clear refusals.** Create with `--cancel-unavail`. If Vast declines an offer (`"success": false`, or a 4xx error), try the next offer. If the result is unclear (timeout, 5xx, crash), list instances with your label first, use the instance if it exists, and otherwise stop and tell the user instead of renting again.
-5. **Bound every wait.** Polling, the job itself and file transfers all need time limits. Treat `exited`, `unknown` and `offline` as failures. Decide from `actual_status`, never from `intended_status`.
+5. **Bound every wait.** Polling, the job itself and file transfers all need time limits. For an instance you just created, treat `exited` and `offline` as failures. A stopped instance also reads `exited`, so never destroy an existing instance because of that status.
 6. **Protect the user's results.** Download results before destroying an instance. If a download fails, keep the instance and tell the user its ID, its hourly price and that it bills until deleted.
 7. **Always clean up, then confirm.** Destroy instances when their work is done and results are safe, including after errors. Then confirm each one no longer appears in `vastai show instances --raw`. Stopped instances count: they still bill for storage.
 8. **Only destroy instances you created**, unless the user names one.

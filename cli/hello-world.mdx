@@ -148,7 +148,9 @@ The `status` field progresses through these states:
 Check every 10-30 seconds. Boot time is typically 1-5 minutes depending on the Docker image size.
 
 <Warning>
-Always handle non-happy-path statuses in your poll loop. If `status` becomes `exited` (container crashed), `unknown` (no heartbeat from host), or `offline` (host disconnected), it will never reach `running`. Without a timeout or error check, your script will loop forever while the instance continues accruing disk charges. Destroy the instance and retry with a different offer if you see these states.
+Always give your poll loop a time limit. If the instance is still not `running` when the limit passes, or its status is `offline` (host disconnected), destroy the instance and retry with a different offer. Without a limit, your script will loop forever while the instance continues accruing disk charges.
+
+Only do this for an instance you just created. `exited` is also the status of every stopped instance, and destroying an instance deletes its data permanently.
 </Warning>
 
 ## 8. Connect via SSH
@@ -171,20 +173,22 @@ Use `vastai copy` to transfer files between your local machine and the instance:
 
 ```bash
 # Upload to instance
-vastai copy local:./data/ INSTANCE_ID:/workspace/data/
+vastai copy local:./data/ C.INSTANCE_ID:/workspace/data/
 
 # Download from instance
-vastai copy INSTANCE_ID:/workspace/results/ local:./results/
+vastai copy C.INSTANCE_ID:/workspace/results/ local:./results/
 ```
+
+Write the instance as `C.INSTANCE_ID`. With a bare instance ID, a copy to or from your local machine fails with `@ERROR: Unknown module`.
 
 You can also copy between instances or to/from cloud storage:
 
 ```bash
 # Instance to instance
-vastai copy INSTANCE_A:/workspace/ INSTANCE_B:/workspace/
+vastai copy C.INSTANCE_A:/workspace/ C.INSTANCE_B:/workspace/
 
 # Cloud storage (requires a configured cloud connection)
-vastai copy s3.CONNECTION_ID:/bucket/data/ INSTANCE_ID:/workspace/
+vastai copy s3.CONNECTION_ID:/bucket/data/ C.INSTANCE_ID:/workspace/
 ```
 
 For cloud storage syncing and instance-to-instance transfers, see the [data movement guide](/guides/instances/storage/data-movement).
