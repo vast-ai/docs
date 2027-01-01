@@ -158,7 +158,7 @@ A route node holds either constraints or method names, not both. The API refuses
 
 - A constraint names a request parameter. The path, the query string and the JSON body are merged into one set of parameters before the check, so `id` is the `{id}` in the path and `state` is the `state` in the body. If a name appears in more than one place, the JSON body wins over the query string, which wins over the path; the endpoint then acts on the same merged value.
 - Every constraint on a node must hold.
-- A request to a route the key doesn't grant is refused, apart from the routes [every key gets](#what-every-key-can-do).
+- A request to a route the key doesn't grant is refused. (Keys created before default routes were removed also carry those; see [Older Keys With Default Routes](#older-keys-with-default-routes).)
 
 | Operator | Holds when the parameter |
 |----------|--------------------------|
@@ -181,9 +181,19 @@ The console's Standard tab picks whole categories. For routes, methods and const
 
 You can also use **wildcards** in `params` to represent placeholder values, useful when generating many keys that perform similar operations.
 
-## What Every Key Can Do
+## Older Keys With Default Routes
 
-Every key also gets these routes, whatever its permission file says. A permission file can't remove them. Keep this in mind when you give a key to a service: a key with only `instance_read`, or one that can only stop one instance, can still do all of this.
+A key created with a permission file gets only what the file grants. A key created without one copies the permissions of the key you create it with, which for your account's own key includes these default routes:
+
+| Route | Methods | What it allows |
+|-------|---------|----------------|
+| `/api/v0/users/current/`, `/api/v0/users/root/` | GET | Read your account details |
+| `/api/v0/auth/apikeys/` | GET | List your API keys |
+| `/api/v0/auth/sessions/` | GET | List your sessions |
+| `/api/v0/users/save-context/` | PUT | Switch a console session to a team; the endpoint refuses API keys |
+| `/api/v0/users/crisp-identity/` | GET | Support chat identity |
+
+Keys created before these changes hold an older, larger set of default routes. A scoped key got them whatever its file said, and its file couldn't remove them. Such a key shows a `"*"` entry in its permissions, and beyond the routes above it may allow:
 
 | Route | Methods | What it allows |
 |-------|---------|----------------|
@@ -191,14 +201,11 @@ Every key also gets these routes, whatever its permission file says. A permissio
 | `/api/v0/instances/count/` | GET | Count your instances |
 | `/api/v0/ssh/` | GET, POST | List your account's SSH keys and add new ones |
 | `/api/v0/team/` | POST | Create a team |
-| `/api/v0/users/current/`, `/api/v0/users/root/` | GET | Read your account details |
-| `/api/v0/auth/apikeys/` | GET | List your API keys |
-| `/api/v0/auth/sessions/` | GET | List your sessions |
-| `/api/v0/users/save-context/` | PUT | Switch a console session to a team; the endpoint refuses API keys |
 | `/api/v0/users/{target_user_id}/verify-email/` | POST | Resend the verification email |
 | `/api/v0/template/`, `/api/v0/template/params`, `/api/v1/template/` | GET | Read templates |
-| `/api/v0/users/crisp-identity/` | GET | Support chat identity |
 | `/api/v1/hubspot/newsletters/` | GET | Newsletter preferences |
+
+To drop them, create a new key from the same file and delete the old one.
 
 ## Test a Key Safely
 
